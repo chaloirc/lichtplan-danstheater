@@ -83,7 +83,13 @@ button.danger { border-color: #4a2530; color: var(--danger); }
 #cueBar input { width: 56px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px; font-size: 13px; }
 #cueList { display: inline-flex; gap: 4px; }
 .cue { padding: 6px 10px; min-width: 34px; }
+#musicName { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.musicPick { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.musicPick input { width: 150px; max-width: 22vw; color: var(--muted); font-size: 11px; }
+#musicPlayer { width: 190px; height: 34px; }
 @media (max-width: 900px) { #cueBar { max-width: calc(100vw - 400px); } }
 @media (max-width: 700px) {
   #cueBar { top: 58px; left: 8px; right: 8px; max-width: none; transform: none; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; white-space: nowrap; }
+  #musicPlayer { width: 160px; }
+  .musicPick input { max-width: 130px; }
 }

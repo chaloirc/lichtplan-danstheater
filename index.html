@@ -53,6 +53,10 @@
     <button class="add" data-add="floorlight">Vloerlamp</button>
   </div>
   <div class="group">
+    <div class="label">Dansvloer</div>
+    <div class="row"><label for="floorColor">Kleur</label><input type="color" id="floorColor" value="#090a0d"></div>
+  </div>
+  <div class="group">
     <div class="label">Sfeer</div>
     <div class="row"><label>Haze <span id="vHaze">25%</span></label><input type="range" id="hazeSlider" min="0" max="100" value="25"></div>
   </div>
@@ -75,6 +79,11 @@
   <button id="cuePlay">Speel</button>
   <button id="cueLoop">Herhaal</button>
   <button id="cueDel" class="danger">Verwijder cue</button>
+  <label class="musicPick" title="Audiobestand tot 25 MB, opgeslagen in het lichtplan">Muziek <input type="file" id="musicFile" accept="audio/*"></label>
+  <span id="musicName">Geen muziek</span>
+  <audio id="musicPlayer" controls preload="none"></audio>
+  <button id="btnImport">Open lichtplan</button>
+  <input type="file" id="planFile" accept=".json,application/json" hidden>
 </div>
 <form id="promptBar" autocomplete="off">
   <input id="promptInput" type="text" placeholder="Typ bijv: 3 dansers, profielspot blauw links, haze 40">

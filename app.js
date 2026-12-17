@@ -59,27 +59,38 @@ let houseOn = false;
 
 // ---------- Vloer en zaal ----------
 let floorW = 12, floorD = 10;
+let floorColor = '#090a0d';
+let floorMaterial;
 const roomGroup = new THREE.Group();
 scene.add(roomGroup);
 
 function buildRoom() {
   while (roomGroup.children.length) {
-    const c = roomGroup.children.pop();
-    if (c.geometry) c.geometry.dispose();
+    const c = roomGroup.children[0];
+    roomGroup.remove(c);
+    c.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose());
+    });
   }
-  // Danskleed: zwart en licht reflecterend, zoals een echte dansvloer
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.55, metalness: 0.05 });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(floorW, floorD), floorMat);
+  floorMaterial = new THREE.MeshPhysicalMaterial({
+    color: floorColor, roughness: 0.32, metalness: 0.02, clearcoat: 0.18, clearcoatRoughness: 0.38
+  });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(floorW, floorD), floorMaterial);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   roomGroup.add(floor);
 
   // Raster van 1 meter
   const size = Math.max(floorW, floorD);
-  const grid = new THREE.GridHelper(size, size, 0x2a3142, 0x1c2230);
-  grid.position.y = 0.005;
-  grid.material.transparent = true;
-  grid.material.opacity = 0.5;
+  const grid = new THREE.GridHelper(size, size, 0x46516a, 0x30394d);
+  grid.position.y = 0.018;
+  grid.renderOrder = 1;
+  (Array.isArray(grid.material) ? grid.material : [grid.material]).forEach(m => {
+    m.transparent = true;
+    m.opacity = 0.62;
+    m.depthWrite = false;
+  });
   roomGroup.add(grid);
 
   // Achterwand en zijwanden (zwart doek)
@@ -133,19 +144,32 @@ function ball(r, mat) {
   m.castShadow = true; m.receiveShadow = true; return m;
 }
 function makeDancer() {
-  const skin = new THREE.MeshStandardMaterial({ color: 0xc9a58a, roughness: 0.6 });
-  const cloth = new THREE.MeshStandardMaterial({ color: 0x222633, roughness: 0.8 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x14110f, roughness: 0.9 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xc9a58a, roughness: 0.72 });
+  const cloth = new THREE.MeshStandardMaterial({ color: 0x222633, roughness: 0.72 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x14110f, roughness: 0.88 });
   const g = new THREE.Group();
   const hip = new THREE.Group(); g.add(hip);
   const torso = new THREE.Group(); hip.add(torso);
   const pelvis = ball(0.16, cloth); pelvis.scale.set(1.1, 0.8, 0.8); hip.add(pelvis);
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.6, 24), cloth);
-  chest.position.y = 0.3; chest.scale.z = 0.62; chest.castShadow = true; torso.add(chest);
+  const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.34, 6, 18), cloth);
+  chest.position.y = 0.31; chest.scale.set(1, 1, 0.72); chest.castShadow = true; chest.receiveShadow = true; torso.add(chest);
+  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 16), cloth);
+  shoulder.scale.set(1.35, 0.55, 0.72); shoulder.position.y = 0.52; shoulder.castShadow = true; torso.add(shoulder);
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.12, 12), skin);
   neck.position.y = 0.66; neck.castShadow = true; torso.add(neck);
   const head = ball(0.115, skin); head.scale.y = 1.12; head.position.y = 0.79; torso.add(head);
-  const hair = ball(0.122, dark); hair.scale.set(1, 0.95, 1.02); hair.position.set(0, 0.81, -0.02); torso.add(hair);
+  const hair = ball(0.122, dark); hair.scale.set(1, 0.78, 0.9); hair.position.set(0, 0.84, -0.035); torso.add(hair);
+  const bun = ball(0.052, dark); bun.position.set(0, 0.89, -0.13); torso.add(bun);
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x292321, roughness: 0.65 });
+  [-1, 1].forEach(s => {
+    const eye = ball(0.012, eyeMat);
+    eye.position.set(s * 0.038, 0.805, 0.103);
+    torso.add(eye);
+  });
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.055, 8), skin);
+  nose.rotation.x = Math.PI / 2;
+  nose.position.set(0, 0.77, 0.12);
+  torso.add(nose);
   const j = { hip, torso, sh: [], el: [], th: [], kn: [] };
   [-1, 1].forEach((s, i) => {
     const sh = new THREE.Group(); sh.position.set(s * 0.23, 0.56, 0);
@@ -157,9 +181,11 @@ function makeDancer() {
     const th = new THREE.Group(); th.position.set(s * 0.1, 0, 0);
     th.add(limb(0.46, 0.085, 0.06, cloth));
     const kn = new THREE.Group(); kn.position.y = -0.46;
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.25), dark);
-    foot.position.set(0, -0.47, 0.06); foot.castShadow = true;
-    kn.add(ball(0.06, cloth), limb(0.46, 0.058, 0.04, cloth), foot);
+    const shoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.12, 4, 10), dark);
+    shoe.rotation.x = Math.PI / 2;
+    shoe.position.set(0, -0.45, 0.08);
+    shoe.castShadow = true;
+    kn.add(ball(0.06, cloth), limb(0.46, 0.058, 0.04, cloth), shoe);
     th.add(kn); hip.add(th); j.th[i] = th; j.kn[i] = kn;
   });
   g.userData = { kind: 'dancer', label: 'Danser', j, cloth, params: { pose: 'Staan', costume: '#222633' } };
@@ -263,8 +289,8 @@ function makeLamp(type) {
   g.add(cone);
 
   g.userData = {
-    kind: 'lamp', lampType: type, label: t.label, lens, spot, cone,
-    params: { intensity: t.intensity, angle: t.angle, penumbra: t.penumbra, color: t.color, on: true }
+    kind: 'lamp', lampType: type, label: t.label, lens, spot, cone, maxIntensity: t.intensity,
+    params: { intensity: 100, angle: t.angle, penumbra: t.penumbra, color: t.color, on: true }
   };
   if (t.mount === 'tower') g.userData.stand = makeStand();
   return g;
@@ -283,9 +309,9 @@ function makeCone(spot) {
         vV = normalize(cameraPosition - w.xyz); vT = position.z; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `uniform vec3 color; uniform float haze, power; varying vec3 vN; varying vec3 vV; varying float vT;
       void main() {
-        float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.5);
+        float edge = pow(clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 2.0);
         float along = (1.0 - vT) * smoothstep(0.0, 0.08, vT);
-        float a = clamp(edge * along * haze * power * 0.22, 0.0, 0.6);
+        float a = clamp(edge * along * haze * power * 0.12, 0.0, 0.18);
         gl_FragColor = vec4(color, a);
       }`
   });
@@ -301,7 +327,7 @@ function updateCone(g) {
   const radius = Math.tan(u.spot.angle) * len;
   u.cone.scale.set(radius, radius, len);
   u.cone.material.uniforms.color.value.copy(u.spot.color);
-  u.cone.material.uniforms.power.value = u.params.on ? u.params.intensity / 150 : 0;
+  u.cone.material.uniforms.power.value = u.params.on ? u.params.intensity / 100 : 0;
   u.cone.visible = u.params.on;
 }
 
@@ -408,11 +434,11 @@ const SWATCHES = [
 
 function applyLamp(g) {
   const u = g.userData, p = u.params;
-  u.spot.intensity = p.on ? p.intensity : 0;
+  u.spot.intensity = p.on ? u.maxIntensity * p.intensity / 100 : 0;
   u.spot.angle = THREE.MathUtils.degToRad(p.angle);
   u.spot.penumbra = p.penumbra;
   u.spot.color.set(p.color);
-  u.lens.material.color.set(p.color).multiplyScalar(p.on ? 1 : 0.15);
+  u.lens.material.color.set(p.color).multiplyScalar(p.on ? Math.max(p.intensity / 100, 0.08) : 0.08);
   updateCone(g);
 }
 
@@ -430,8 +456,8 @@ function renderProps() {
     const p = u.params;
     html += `
       <div class="row"><label>Aan <input type="checkbox" id="pOn" ${p.on ? 'checked' : ''}></label></div>
-      <div class="row"><label>Sterkte <span id="vInt">${p.intensity}</span></label>
-        <input type="range" id="pInt" min="0" max="500" step="5" value="${p.intensity}"></div>
+      <div class="row"><label>Sterkte <span id="vInt">${p.intensity}%</span></label>
+        <input type="range" id="pInt" min="0" max="100" step="1" value="${p.intensity}"></div>
       <div class="row"><label>Bundelhoek <span id="vAng">${p.angle}°</span></label>
         <input type="range" id="pAng" min="5" max="75" step="1" value="${p.angle}"></div>
       <div class="row"><label>Zachtheid rand <span id="vPen">${Math.round(p.penumbra * 100)}%</span></label>
@@ -472,7 +498,7 @@ function bindProps() {
   if (u.kind === 'lamp') {
     const p = u.params;
     $('pOn').onchange = e => { p.on = e.target.checked; applyLamp(selected); };
-    $('pInt').oninput = e => { p.intensity = +e.target.value; $('vInt').textContent = p.intensity; applyLamp(selected); };
+    $('pInt').oninput = e => { p.intensity = +e.target.value; $('vInt').textContent = p.intensity + '%'; applyLamp(selected); };
     $('pAng').oninput = e => { p.angle = +e.target.value; $('vAng').textContent = p.angle + '°'; applyLamp(selected); };
     $('pPen').oninput = e => { p.penumbra = +e.target.value; $('vPen').textContent = Math.round(p.penumbra * 100) + '%'; applyLamp(selected); };
     $('pCol').oninput = e => { p.color = e.target.value; applyLamp(selected); };
@@ -548,11 +574,17 @@ document.getElementById('floorSize').onchange = e => {
   const [w, d] = e.target.value.split('x').map(Number);
   floorW = w; floorD = d; buildRoom(); setView('free');
 };
+document.getElementById('floorColor').oninput = e => {
+  floorColor = e.target.value;
+  floorMaterial.color.set(floorColor);
+};
 
 // ---------- Opslaan en laden ----------
 function serialize() {
   return JSON.stringify({
     floor: document.getElementById('floorSize').value,
+    floorColor,
+    music: musicData,
     cues,
     items: items.map(g => ({
       id: g.userData.id,
@@ -568,14 +600,17 @@ function serialize() {
 
 document.getElementById('btnSave').onclick = () => {
   const json = serialize();
-  try { localStorage.setItem('lichtplan', json); } catch (err) { /* opslaan in browser mislukt, het bestand blijft */ }
+  try { localStorage.setItem('lichtplan', json); }
+  catch (err) { notify('Browseropslag is niet beschikbaar; het planbestand is wel gedownload.'); }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
   a.download = 'lichtplan.json';
   a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 
 function clearScene() {
+  stopPlay();
   select(null);
   items.slice().forEach(disposeItem);
   items.length = 0;
@@ -583,10 +618,15 @@ function clearScene() {
 
 function loadData(data) {
   clearScene();
+  const legacyIntensity = !data.floorColor;
+  floorColor = data.floorColor || '#090a0d';
+  document.getElementById('floorColor').value = floorColor;
   if (data.floor) {
     document.getElementById('floorSize').value = data.floor;
     const [w, d] = data.floor.split('x').map(Number);
     floorW = w; floorD = d; buildRoom();
+  } else {
+    buildRoom();
   }
   (data.items || []).forEach(s => {
     const g = addItem(s.key, new THREE.Vector3(...(s.pos || [0, 0, 0])));
@@ -595,16 +635,33 @@ function loadData(data) {
     g.rotation.set(...(s.rot || [0, 0, 0]));
     g.scale.setScalar(s.scale || 1);
     if (g.userData.kind === 'lamp') {
-      if (s.params) Object.assign(g.userData.params, s.params);
+      if (s.params) {
+        const params = { ...s.params };
+        if (legacyIntensity) {
+          params.intensity = Math.min(100, Math.round(params.intensity / g.userData.maxIntensity * 100));
+        }
+        Object.assign(g.userData.params, params);
+      }
       g.userData.spot.target.position.set(0, 0, s.dist || 6);
       applyLamp(g);
     } else if (g.userData.kind === 'dancer' && s.params) {
       setPose(g, s.params.pose); setCostume(g, s.params.costume || '#222633');
     }
   });
+  setMusic(data.music || null);
   select(null);
   idCounter = Math.max(idCounter, ...items.map(g => g.userData.id + 1));
-  cues = data.cues || []; cueSel = -1; renderCues();
+  cues = (data.cues || []).map(cue => ({
+    ...cue,
+    it: (cue.it || []).map(state => {
+      const item = items.find(g => g.userData.id === state.id);
+      if (legacyIntensity && item?.userData.kind === 'lamp') {
+        return { ...state, int: Math.min(100, Math.round(state.int / item.userData.maxIntensity * 100)) };
+      }
+      return state;
+    })
+  }));
+  cueSel = -1; renderCues();
 }
 
 document.getElementById('btnLoad').onclick = () => {
@@ -612,6 +669,76 @@ document.getElementById('btnLoad').onclick = () => {
   try { raw = localStorage.getItem('lichtplan'); } catch (err) { /* geen toegang */ }
   if (!raw) { notify('Geen opgeslagen lichtplan gevonden in deze browser.'); return; }
   loadData(JSON.parse(raw));
+};
+
+const musicPlayer = document.getElementById('musicPlayer');
+let musicData = null;
+function setMusic(data) {
+  musicData = data;
+  musicPlayer.pause();
+  if (data?.data) {
+    musicPlayer.src = data.data;
+    musicPlayer.load();
+    document.getElementById('musicName').textContent = data.name;
+    document.getElementById('musicName').title = data.name;
+  } else {
+    musicPlayer.removeAttribute('src');
+    musicPlayer.load();
+    document.getElementById('musicName').textContent = 'Geen muziek';
+    document.getElementById('musicName').title = '';
+  }
+}
+
+document.getElementById('musicFile').onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (!file.type.startsWith('audio/') && !/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(file.name)) {
+    notify('Kies een geldig audiobestand.');
+    e.target.value = '';
+    return;
+  }
+  if (file.size > 25 * 1024 * 1024) {
+    notify('Kies audio kleiner dan 25 MB om in het lichtplan op te slaan.');
+    e.target.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onerror = () => notify('Het audiobestand kon niet worden gelezen.');
+  reader.onload = () => {
+    if (typeof reader.result !== 'string') {
+      notify('Het audiobestand kon niet worden ingelezen.');
+      return;
+    }
+    setMusic({ name: file.name, type: file.type, data: reader.result });
+    e.target.value = '';
+  };
+  reader.readAsDataURL(file);
+};
+
+document.getElementById('btnImport').onclick = () => document.getElementById('planFile').click();
+document.getElementById('planFile').onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onerror = () => notify('Het lichtplanbestand kon niet worden gelezen.');
+  reader.onload = () => {
+    let data;
+    try {
+      data = JSON.parse(reader.result);
+    } catch (err) {
+      notify('Dit is geen geldig lichtplanbestand.');
+      e.target.value = '';
+      return;
+    }
+    if (!data || !Array.isArray(data.items)) {
+      notify('Dit is geen geldig lichtplanbestand.');
+      e.target.value = '';
+      return;
+    }
+    loadData(data);
+    e.target.value = '';
+  };
+  reader.readAsText(file);
 };
 
 // ---------- Haze ----------
@@ -694,9 +821,9 @@ document.getElementById('promptBar').onsubmit = e => {
 
 document.getElementById('btnAiCopy').onclick = () => {
   const txt = `Maak een lichtplan voor danstheater als JSON, alleen de JSON, zonder uitleg. Formaat:
-{"floor":"12x10","items":[{"key":"dancer","pos":[x,0,z],"rot":[0,0,0],"scale":1,"params":{"pose":"Staan","costume":"#222633"}},
-{"key":"profile","pos":[x,hoogte,z],"rot":[kantel,draai,0],"scale":1,"dist":6,"params":{"intensity":200,"angle":19,"penumbra":0.1,"color":"#ffffff","on":true}}]}
-Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte). x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight. Poses: Staan, Armen wijd, Armen omhoog, Uitvalspas, Bukken, Sprong. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Intensity 50 tot 400, angle 5 tot 75 graden. Mijn wens: `;
+{"floor":"12x10","floorColor":"#090a0d","items":[{"key":"dancer","pos":[x,0,z],"rot":[0,0,0],"scale":1,"params":{"pose":"Staan","costume":"#222633"}},
+{"key":"profile","pos":[x,hoogte,z],"rot":[kantel,draai,0],"scale":1,"dist":6,"params":{"intensity":100,"angle":19,"penumbra":0.1,"color":"#ffffff","on":true}}]}
+Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight. Poses: Staan, Armen wijd, Armen omhoog, Uitvalspas, Bukken, Sprong. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
   navigator.clipboard.writeText(txt).then(() => { promptMsg.textContent = 'Instructie gekopieerd. Plak hem in een AI-chat en plak de JSON daarna hier.'; setTimeout(() => { promptMsg.textContent = ''; }, 6000); });
 };
 
@@ -745,19 +872,32 @@ function renderCues() {
   });
 }
 
-function stopPlay() { playing = false; $c('cuePlay').textContent = 'Speel'; $c('cuePlay').classList.remove('active'); }
+function stopPlay() {
+  playing = false;
+  musicPlayer.pause();
+  $c('cuePlay').textContent = 'Speel';
+  $c('cuePlay').classList.remove('active');
+}
 function say(m) { promptMsg.textContent = m; setTimeout(() => { promptMsg.textContent = ''; }, 4000); }
 
 $c('cueAdd').onclick = () => { stopPlay(); cues.push(snap()); cueSel = cues.length - 1; renderCues(); };
 $c('cueSet').onclick = () => { if (cueSel >= 0) { cues[cueSel] = snap(); say('Cue ' + (cueSel + 1) + ' bijgewerkt.'); } };
 $c('cueDel').onclick = () => { if (cueSel >= 0) { cues.splice(cueSel, 1); cueSel = cues.length - 1; renderCues(); } };
 $c('cueDur').onchange = () => { if (cueSel >= 0) cues[cueSel].dur = Math.max(0.5, +$c('cueDur').value || 3); };
-$c('cueLoop').onclick = e => { loopOn = !loopOn; e.target.classList.toggle('active', loopOn); };
+$c('cueLoop').onclick = e => {
+  loopOn = !loopOn;
+  musicPlayer.loop = loopOn;
+  e.target.classList.toggle('active', loopOn);
+};
 $c('cuePlay').onclick = () => {
   if (playing) { stopPlay(); return; }
   if (cues.length < 2) { say('Maak eerst minstens twee cues met + Cue.'); return; }
   select(null); playing = true; pT = 0;
   $c('cuePlay').textContent = 'Stop'; $c('cuePlay').classList.add('active');
+  if (musicData) {
+    musicPlayer.currentTime = 0;
+    musicPlayer.play().catch(() => say('De browser kan de muziek niet afspelen. Controleer het audiobestand.'));
+  }
 };
 
 function tickCues(dt) {
