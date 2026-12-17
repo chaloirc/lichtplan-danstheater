@@ -270,7 +270,7 @@ function makeLamp(type) {
   return g;
 }
 
-const beamUniforms = { time: { value: 0 }, haze: { value: 0.25 }, smoke: { value: 0 } };
+const beamUniforms = { haze: { value: 0.25 } };
 function makeCone(spot) {
   const geo = new THREE.ConeGeometry(1, 1, 48, 1, true);
   geo.translate(0, -0.5, 0);
@@ -278,16 +278,14 @@ function makeCone(spot) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     uniforms: { ...beamUniforms, color: { value: new THREE.Color() }, power: { value: 1 } },
-    vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vW; varying float vT;
-      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying float vT;
+      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal);
         vV = normalize(cameraPosition - w.xyz); vT = position.z; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform vec3 color; uniform float haze, smoke, time, power; varying vec3 vN; varying vec3 vV; varying vec3 vW; varying float vT;
-      float n(vec3 p) { return sin(p.x * 1.7 + time * .4) * sin(p.y * 2.1 - time * .3) * sin(p.z * 1.3 + time * .5); }
+    fragmentShader: `uniform vec3 color; uniform float haze, power; varying vec3 vN; varying vec3 vV; varying float vT;
       void main() {
         float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.5);
         float along = (1.0 - vT) * smoothstep(0.0, 0.08, vT);
-        float dens = haze + smoke * (0.8 + 0.6 * n(vW * 0.6));
-        float a = clamp(edge * along * dens * power * 0.22, 0.0, 0.6);
+        float a = clamp(edge * along * haze * power * 0.22, 0.0, 0.6);
         gl_FragColor = vec4(color, a);
       }`
   });
@@ -616,17 +614,15 @@ document.getElementById('btnLoad').onclick = () => {
   loadData(JSON.parse(raw));
 };
 
-// ---------- Haze en rook ----------
+// ---------- Haze ----------
 function setAtmos() {
-  const h = +document.getElementById('hazeSlider').value / 100, s = +document.getElementById('smokeSlider').value / 100;
+  const h = +document.getElementById('hazeSlider').value / 100;
   document.getElementById('vHaze').textContent = Math.round(h * 100) + '%';
-  document.getElementById('vSmoke').textContent = Math.round(s * 100) + '%';
-  beamUniforms.haze.value = h; beamUniforms.smoke.value = s;
-  scene.fog.density = 0.006 + h * 0.012 + s * 0.025;
-  bloom.strength = 0.3 + h * 0.4 + s * 0.2;
+  beamUniforms.haze.value = h;
+  scene.fog.density = 0.006 + h * 0.012;
+  bloom.strength = 0.3 + h * 0.4;
 }
 document.getElementById('hazeSlider').oninput = setAtmos;
-document.getElementById('smokeSlider').oninput = setAtmos;
 setAtmos();
 
 // ---------- Prompt: typ wat je wilt zien ----------
@@ -644,10 +640,9 @@ function runPrompt(text) {
   t.toLowerCase().split(/[,;.\n]+/).forEach(seg => {
     seg = seg.trim(); if (!seg) return;
     if (/^(wis|leeg|nieuw)/.test(seg)) { clearScene(); cues = []; cueSel = -1; renderCues(); out.push('leeg'); return; }
-    const hz = seg.match(/haze\D*(\d+)/), sm = seg.match(/rook\D*(\d+)/);
-    if (hz || sm) {
-      if (hz) document.getElementById('hazeSlider').value = Math.min(100, +hz[1]);
-      if (sm) document.getElementById('smokeSlider').value = Math.min(100, +sm[1]);
+    const hz = seg.match(/haze\D*(\d+)/);
+    if (hz) {
+      document.getElementById('hazeSlider').value = Math.min(100, +hz[1]);
       setAtmos(); out.push('sfeer'); return;
     }
     const word = longest(KINDS, seg); if (!word) return;
@@ -713,7 +708,7 @@ const $c = id => document.getElementById(id);
 
 function snap() {
   return {
-    dur: +$c('cueDur').value || 3, haze: +$c('hazeSlider').value / 100, smoke: +$c('smokeSlider').value / 100,
+    dur: +$c('cueDur').value || 3, haze: +$c('hazeSlider').value / 100,
     it: items.map(g => {
       const u = g.userData, o = { id: u.id, pos: g.position.toArray(), rot: [g.rotation.x, g.rotation.y, g.rotation.z] };
       if (u.kind === 'lamp') Object.assign(o, { int: u.params.on ? u.params.intensity : 0, ang: u.params.angle, pen: u.params.penumbra, col: u.params.color, dist: u.spot.target.position.z });
@@ -725,7 +720,7 @@ function snap() {
 
 function applyState(a, b, k) {
   const L = (x, y) => x + (y - x) * k;
-  $c('hazeSlider').value = L(a.haze, b.haze) * 100; $c('smokeSlider').value = L(a.smoke, b.smoke) * 100; setAtmos();
+  $c('hazeSlider').value = L(a.haze, b.haze) * 100; setAtmos();
   a.it.forEach(o => {
     const g = items.find(x => x.userData.id === o.id); if (!g) return;
     const p = b.it.find(x => x.id === o.id) || o, u = g.userData;
@@ -829,7 +824,6 @@ function loop() {
   items.forEach(g => {
     if (g.userData.kind === 'lamp') { updateCone(g); updateStand(g); }
   });
-  beamUniforms.time.value = performance.now() / 1000;
   composer.render();
 }
 loop();
