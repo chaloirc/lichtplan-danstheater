@@ -1,9 +1,9 @@
 :root {
-  --bg: #0b0d12;
-  --panel2: #1b2130;
-  --line: #262e40;
+  --bg: #080a0f;
+  --panel2: #202737;
+  --line: #30394d;
   --text: #e8ecf5;
-  --muted: #8b95ab;
+  --muted: #9aa5b8;
   --accent: #ffb347;
   --accent2: #5ac8fa;
   --danger: #ff5d6c;
@@ -13,7 +13,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
 .topbar { position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 10;
   display: flex; align-items: center; justify-content: space-between; padding: 0 18px;
-  background: linear-gradient(180deg, #161b27, #11151e); border-bottom: 1px solid var(--line); }
+  background: linear-gradient(180deg, rgba(28,34,48,.96), rgba(12,15,23,.96)); border-bottom: 1px solid rgba(144,163,204,.18);
+  box-shadow: 0 8px 28px rgba(0,0,0,.22); backdrop-filter: blur(16px) saturate(1.2); }
 .brand { font-weight: 700; letter-spacing: .02em; font-size: 17px; }
 .brand span { color: var(--accent); font-weight: 400; }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
@@ -21,17 +22,21 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 select { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
   border-radius: 8px; padding: 7px 9px; font-size: 13px; }
 button { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
-  border-radius: 8px; padding: 8px 12px; font-size: 13px; cursor: pointer; transition: border-color .15s; }
-button:hover { border-color: var(--accent); }
+  border-radius: 9px; padding: 8px 12px; font-size: 13px; cursor: pointer;
+  box-shadow: inset 0 1px rgba(255,255,255,.025), 0 3px 10px rgba(0,0,0,.12);
+  transition: border-color .15s, background .15s, transform .15s, box-shadow .15s; }
+button:hover { border-color: var(--accent); background: #262f42; box-shadow: 0 5px 16px rgba(0,0,0,.22); }
+button:active { transform: translateY(1px); }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
 button.active { background: var(--accent); color: #1a1205; border-color: var(--accent); font-weight: 600; }
 button.danger { border-color: #4a2530; color: var(--danger); }
 .panel { position: fixed; top: 68px; bottom: 12px; width: 230px; z-index: 10; padding: 14px;
-  background: rgba(20,24,33,.92); backdrop-filter: blur(10px); border: 1px solid var(--line);
-  border-radius: 14px; overflow-y: auto; }
+  background: linear-gradient(145deg, rgba(29,35,48,.94), rgba(15,18,27,.94)); backdrop-filter: blur(14px) saturate(1.15);
+  border: 1px solid rgba(144,163,204,.16); border-radius: 16px; overflow-y: auto;
+  box-shadow: 0 16px 42px rgba(0,0,0,.32); }
 .panel.left { left: 12px; }
 .panel.right { right: 12px; width: 260px; }
-.panel h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+.panel h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; cursor: move; user-select: none; touch-action: none; }
 .group { display: grid; gap: 6px; margin-bottom: 18px; }
 .group .label { font-size: 12px; color: var(--accent2); margin-bottom: 2px; }
 .hint { color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -39,10 +44,12 @@ button.danger { border-color: #4a2530; color: var(--danger); }
 .row label { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .row input[type=range] { width: 100%; accent-color: var(--accent); }
 .row input[type=color] { width: 100%; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: none; padding: 2px; }
+.row select { width: 100%; min-height: 34px; }
 .row button { width: 100%; }
 .swatches { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; }
-.swatch:hover { border-color: #fff; }
+.swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,.16); cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,.28), inset 0 0 0 1px rgba(0,0,0,.12); }
+.swatch:hover { border-color: #fff; transform: scale(1.08); }
 #stage { position: fixed; inset: 56px 0 0 0; }
 #stage canvas { display: block; }
 .help { position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%); z-index: 10;
@@ -52,7 +59,8 @@ button.danger { border-color: #4a2530; color: var(--danger); }
 @media (max-width: 900px) { .panel.left { width: 170px; } .panel.right { width: 190px; } .help { display: none; } }
 
 #promptBar { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 11; display: flex; gap: 8px; align-items: center;
-  width: min(720px, 60vw); background: rgba(20,24,33,.92); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
+  width: min(720px, 60vw); background: rgba(20,24,33,.94); border: 1px solid rgba(144,163,204,.18); border-radius: 14px; padding: 8px;
+  box-shadow: 0 14px 38px rgba(0,0,0,.36); backdrop-filter: blur(14px); }
 #promptInput { flex: 1; min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font-size: 14px; }
 #promptMsg { position: absolute; bottom: 100%; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--accent); padding-bottom: 6px; pointer-events: none; }
 
@@ -78,7 +86,8 @@ button.danger { border-color: #4a2530; color: var(--danger); }
 }
 
 #cueBar { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 11; display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
-  justify-content: center; max-width: calc(100vw - 560px); background: rgba(20,24,33,.92); border: 1px solid var(--line); border-radius: 12px; padding: 6px 8px; }
+  justify-content: center; max-width: calc(100vw - 560px); background: rgba(20,24,33,.94); border: 1px solid rgba(144,163,204,.18);
+  border-radius: 14px; padding: 6px 8px; box-shadow: 0 12px 34px rgba(0,0,0,.32); backdrop-filter: blur(14px); }
 #cueBar label { font-size: 12px; color: var(--muted); display: flex; gap: 4px; align-items: center; }
 #cueBar input { width: 56px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px; font-size: 13px; }
 #cueList { display: inline-flex; gap: 4px; }
