@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Lichtplan Danstheater</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "./node_modules/three/build/three.module.js",
+  "three/addons/": "./node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Lichtplan <span>Danstheater</span></div>
+  <div class="toolbar">
+    <label>Vloer
+      <select id="floorSize">
+        <option value="8x6">Klein 8 x 6 m</option>
+        <option value="12x10" selected>Midden 12 x 10 m</option>
+        <option value="16x12">Groot 16 x 12 m</option>
+      </select>
+    </label>
+    <button id="viewFree" class="active">Rondkijken</button>
+    <button id="viewTop">Bovenaanzicht</button>
+    <button id="viewAudience">Publiek</button>
+    <button id="btnHouse">Zaallicht</button>
+    <button id="btnSave">Opslaan</button>
+    <button id="btnLoad">Laden</button>
+  </div>
+</header>
+
+<aside class="panel left">
+  <h3>Toevoegen</h3>
+  <div class="group">
+    <div class="label">Mensen en objecten</div>
+    <button class="add" data-add="dancer">Danser</button>
+    <button class="add" data-add="box">Kubus</button>
+    <button class="add" data-add="platform">Podium</button>
+    <button class="add" data-add="screen">Scherm</button>
+    <button class="add" data-add="cylinder">Zuil</button>
+  </div>
+  <div class="group">
+    <div class="label">Lampen (maximaal 10)</div>
+    <button class="add" data-add="profile">Profielspot</button>
+    <button class="add" data-add="fresnel">Fresnel</button>
+    <button class="add" data-add="par">PAR</button>
+    <button class="add" data-add="wash">Wash</button>
+    <button class="add" data-add="sidetower">Zijlicht toren</button>
+    <button class="add" data-add="floorlight">Vloerlamp</button>
+  </div>
+  <div class="group">
+    <div class="label">Sfeer</div>
+    <div class="row"><label>Haze <span id="vHaze">25%</span></label><input type="range" id="hazeSlider" min="0" max="100" value="25"></div>
+    <div class="row"><label>Rook <span id="vSmoke">0%</span></label><input type="range" id="smokeSlider" min="0" max="100" value="0"></div>
+  </div>
+  <div class="group">
+    <button id="btnDelete" class="danger">Verwijder selectie</button>
+    <button id="btnDuplicate">Dupliceer</button>
+  </div>
+</aside>
+
+<aside class="panel right" id="props">
+  <h3>Eigenschappen</h3>
+  <div id="propsBody" class="hint">Klik een lamp, danser of object om het aan te passen.</div>
+</aside>
+
+<div id="cueBar">
+  <button id="cueAdd">+ Cue</button>
+  <span id="cueList"></span>
+  <button id="cueSet" title="Overschrijf de gekozen cue met wat je nu ziet">Werk cue bij</button>
+  <label>Duur <input id="cueDur" type="number" min="0.5" max="30" step="0.5" value="3"> s</label>
+  <button id="cuePlay">Speel</button>
+  <button id="cueLoop">Herhaal</button>
+  <button id="cueDel" class="danger">Verwijder cue</button>
+</div>
+<form id="promptBar" autocomplete="off">
+  <input id="promptInput" type="text" placeholder="Typ bijv: 3 dansers, profielspot blauw links, haze 40">
+  <button type="submit">Bouw</button>
+  <button type="button" id="btnAiCopy" title="Kopieer een instructie die je in een AI-chat plakt">AI-instructie</button>
+  <span id="promptMsg"></span>
+</form>
+<main id="stage"></main>
+
+<div class="help">Klik om te selecteren, sleep de pijlen om te verplaatsen. Rechtermuisknop draait de camera, scrollen zoomt. Toets R wisselt tussen verplaatsen en draaien, Delete verwijdert.</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
