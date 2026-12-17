@@ -143,6 +143,10 @@ const POSES = {
   'Bukken':       { a: [[.2, .9, .3], [.2, .9, .3]], l: [[.7, .05, 1.2], [.7, .05, 1.2]], y: -.16, lean: .9 },
   'Zitten':       { a: [[.3, .1, .2], [.3, .1, .2]], l: [[-1.25, 0, 1.25], [-1.25, 0, 1.25]], y: -.28, lean: .08 },
   'Lopen':        { a: [[.12, 0, .1], [.12, 0, .1]], l: [[0, .04, 0], [0, .04, 0]], y: 0, lean: .06 },
+  'Rennen':       { a: [[.65, 0, .08], [.65, 0, .08]], l: [[.15, .04, .1], [.15, .04, .1]], y: 0, lean: .24 },
+  'Kruipen':      { a: [[.35, 0, .08], [.35, 0, .08]], l: [[.25, .04, .2], [.25, .04, .2]], y: -.2, lean: 1.05 },
+  'Koprollen':    { a: [[1.1, 0, .1], [1.1, 0, .1]], l: [[.7, .1, .5], [.7, .1, .5]], y: -.04, lean: .35 },
+  'Handstand lopen': { a: [[.2, 0, .1], [.2, 0, .1]], l: [[.35, .04, .1], [.35, .04, .1]], y: 0, lean: 0 },
   'Springen':     { a: [[2.2, 0, .2], [2.2, 0, .2]], l: [[.6, .25, 1], [-.3, .25, .9]], y: 0, lean: 0 },
   'Sprong':       { a: [[2.2, 0, .2], [2.2, 0, .2]], l: [[.6, .25, 1], [-.3, .25, .9]], y: .4, lean: 0 }
 };
@@ -217,7 +221,8 @@ function applyPoseVals(g, v) {
   });
 }
 function setPose(g, name) {
-  const n = POSES[name] ? name : 'Staan';
+  const pose = name === 'Sprong' ? 'Springen' : name;
+  const n = POSES[pose] ? pose : 'Staan';
   g.userData.params.pose = n;
   applyPoseVals(g, poseVals(n));
 }
@@ -1007,7 +1012,7 @@ document.getElementById('btnAiCopy').onclick = () => {
   const txt = `Maak een lichtplan voor danstheater als JSON, alleen de JSON, zonder uitleg. Formaat:
 {"floor":"12x10","floorColor":"#090a0d","items":[{"key":"dancer","pos":[x,0,z],"rot":[0,0,0],"scale":1,"params":{"pose":"Staan","costume":"#222633"}},
 {"key":"profile","pos":[x,hoogte,z],"rot":[kantel,draai,0],"scale":1,"dist":6,"params":{"intensity":100,"angle":19,"penumbra":0.1,"color":"#ffffff","on":true}}]}
-Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight. Danser-acties: Staan, Lopen, Zitten, Springen, Armen wijd, Armen omhoog, Uitvalspas, Bukken. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
+Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight. Danser-acties voor cues: Staan, Lopen, Rennen, Springen, Kruipen, Koprollen, Handstand lopen, Zitten, Armen wijd, Armen omhoog, Uitvalspas, Bukken. Plaats dansers op verschillende plekken in opeenvolgende cues om hun verplaatsing en actie af te spelen. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
   navigator.clipboard.writeText(txt).then(() => { promptMsg.textContent = 'Instructie gekopieerd. Plak hem in een AI-chat en plak de JSON daarna hier.'; setTimeout(() => { promptMsg.textContent = ''; }, 6000); });
 };
 
@@ -1042,22 +1047,83 @@ function applyState(a, b, k) {
       const actionA = o.action || 'Staan', actionB = p.action || actionA;
       u.params.pose = k < 0.5 ? actionA : actionB;
       const pv = o.pv.map((x, i) => L(x, (p.pv || o.pv)[i]));
-      const walkA = actionA === 'Lopen' ? 1 : 0, walkB = actionB === 'Lopen' ? 1 : 0;
-      const walkWeight = L(walkA, walkB);
-      if (walkWeight > 0) {
-        const phase = pT * Math.PI * 3.2;
-        const stride = Math.sin(phase), oppositeStride = Math.sin(phase + Math.PI);
-        pv[8] += stride * 0.48 * walkWeight;
-        pv[11] += oppositeStride * 0.48 * walkWeight;
-        pv[10] += Math.max(0, oppositeStride) * 0.42 * walkWeight;
-        pv[13] += Math.max(0, stride) * 0.42 * walkWeight;
-        pv[3] -= stride * 0.38 * walkWeight;
-        pv[6] -= oppositeStride * 0.38 * walkWeight;
-        g.position.y = baseY + (1 - Math.cos(phase * 2)) * 0.035 * walkWeight;
+      const actionWeight = action => actionA === actionB
+        ? (actionA === action ? 1 : 0)
+        : (actionA === action ? 1 - k : 0) + (actionB === action ? k : 0);
+      const walk = actionWeight('Lopen');
+      const run = actionWeight('Rennen');
+      const jump = actionWeight('Springen') + actionWeight('Sprong');
+      const crawl = actionWeight('Kruipen');
+      const roll = actionWeight('Koprollen');
+      const handstand = actionWeight('Handstand lopen');
+      const walkPhase = pT * Math.PI * 3.2;
+      const runPhase = pT * Math.PI * 5.4;
+      const crawlPhase = pT * Math.PI * 2.4;
+      const jumpPhase = pT * Math.PI * 2.2;
+      const walkStride = Math.sin(walkPhase), walkOpposite = -walkStride;
+      const runStride = Math.sin(runPhase), runOpposite = -runStride;
+
+      pv[8] += walkStride * 0.48 * walk;
+      pv[11] += walkOpposite * 0.48 * walk;
+      pv[10] += Math.max(0, walkOpposite) * 0.42 * walk;
+      pv[13] += Math.max(0, walkStride) * 0.42 * walk;
+      pv[3] -= walkStride * 0.38 * walk;
+      pv[6] -= walkOpposite * 0.38 * walk;
+
+      pv[8] += runStride * 0.82 * run;
+      pv[11] += runOpposite * 0.82 * run;
+      pv[10] += Math.max(0, runOpposite) * 0.9 * run;
+      pv[13] += Math.max(0, runStride) * 0.9 * run;
+      pv[3] -= runStride * 0.72 * run;
+      pv[6] -= runOpposite * 0.72 * run;
+      pv[4] += 0.8 * run;
+      pv[7] += 0.8 * run;
+
+      const crawlStride = Math.sin(crawlPhase);
+      pv[1] += (1.05 - pv[1]) * crawl;
+      pv[0] += (-0.2 - pv[0]) * crawl;
+      pv[2] += 0.25 * crawl;
+      pv[5] += 0.25 * crawl;
+      pv[3] += crawlStride * 0.4 * crawl;
+      pv[6] -= crawlStride * 0.4 * crawl;
+      pv[8] += crawlStride * 0.35 * crawl;
+      pv[11] -= crawlStride * 0.35 * crawl;
+      pv[10] += Math.max(0, -crawlStride) * 0.45 * crawl;
+      pv[13] += Math.max(0, crawlStride) * 0.45 * crawl;
+
+      const jumpLift = Math.max(0, Math.sin(jumpPhase));
+      pv[2] += jumpLift * 0.75 * jump;
+      pv[5] += jumpLift * 0.75 * jump;
+      pv[10] += jumpLift * 0.3 * jump;
+      pv[13] += jumpLift * 0.3 * jump;
+      g.position.y = baseY
+        + (1 - Math.cos(walkPhase * 2)) * 0.035 * walk
+        + (1 - Math.cos(runPhase * 2)) * 0.09 * run
+        + jumpLift * 0.72 * jump;
+
+      if (roll > 0) {
+        const sameAction = actionA === 'Koprollen' && actionB === 'Koprollen';
+        const rollProgress = sameAction ? (pT % 2) / 2 : k;
+        const easedProgress = rollProgress * rollProgress * (3 - 2 * rollProgress);
+        u.j.hip.rotation.x = easedProgress * Math.PI * 2;
+        g.position.y += Math.sin(Math.PI * rollProgress) * 0.18 * roll;
+      } else if (handstand > 0) {
+        u.j.hip.rotation.x = Math.PI * handstand;
+        const handPhase = pT * Math.PI * 3.2;
+        pv[3] += Math.sin(handPhase) * 0.42 * handstand;
+        pv[6] -= Math.sin(handPhase) * 0.42 * handstand;
+        pv[8] += Math.sin(handPhase + Math.PI) * 0.4 * handstand;
+        pv[11] -= Math.sin(handPhase) * 0.4 * handstand;
+      } else {
+        u.j.hip.rotation.x = 0;
       }
-      if (actionA === 'Springen' || actionB === 'Springen' || actionA === 'Sprong' || actionB === 'Sprong') {
-        const jumpProgress = actionB === 'Springen' || actionB === 'Sprong' ? k : 1 - k;
-        g.position.y += Math.sin(Math.PI * jumpProgress) * 0.8;
+
+      const movementWeight = Math.max(walk, run, jump, crawl, roll, handstand);
+      const dx = p.pos[0] - o.pos[0], dz = p.pos[2] - o.pos[2];
+      if (movementWeight > 0 && Math.hypot(dx, dz) > 0.02) {
+        const heading = Math.atan2(dx, dz);
+        const headingDiff = Math.atan2(Math.sin(heading - g.rotation.y), Math.cos(heading - g.rotation.y));
+        g.rotation.y += headingDiff * movementWeight;
       }
       applyPoseVals(g, pv);
     }
