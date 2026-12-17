@@ -372,33 +372,65 @@ function notify(msg) {
 
 // ---------- Ongedaan maken ----------
 let undoHistory = [];
+let redoHistory = [];
 let historyReady = false;
+let restoringHistory = false;
 
 function pushUndo() {
-  if (!historyReady) return;
-  const state = serialize();
-  if (undoHistory[undoHistory.length - 1] === state) return;
+  if (!historyReady || restoringHistory) return;
+  const state = { scene: serialize(false), music: musicData };
+  const latest = undoHistory[undoHistory.length - 1];
+  if (latest?.scene === state.scene && latest.music === state.music) return;
   undoHistory.push(state);
   if (undoHistory.length > 50) undoHistory.shift();
+  redoHistory = [];
   updateUndoButton();
 }
 
 function updateUndoButton() {
   document.getElementById('btnUndo').disabled = undoHistory.length === 0;
+  document.getElementById('btnRedo').disabled = redoHistory.length === 0;
+}
+
+function restoreHistoryState(state) {
+  restoringHistory = true;
+  try {
+    const data = JSON.parse(state.scene);
+    data.music = state.music;
+    loadData(data);
+    return true;
+  } catch (err) {
+    notify('De vorige versie kon niet worden hersteld: ' + err.message);
+    return false;
+  } finally {
+    restoringHistory = false;
+  }
 }
 
 function undoLast() {
   if (!undoHistory.length) return;
-  const state = undoHistory.pop();
-  try {
-    loadData(JSON.parse(state));
-  } catch (err) {
-    notify('De vorige versie kon niet worden hersteld.');
-  }
+  const previous = undoHistory[undoHistory.length - 1];
+  const current = { scene: serialize(false), music: musicData };
+  if (!restoreHistoryState(previous)) return;
+  undoHistory.pop();
+  redoHistory.push(current);
+  if (redoHistory.length > 50) redoHistory.shift();
+  updateUndoButton();
+}
+
+function redoLast() {
+  if (!redoHistory.length) return;
+  const next = redoHistory[redoHistory.length - 1];
+  const current = { scene: serialize(false), music: musicData };
+  if (!restoreHistoryState(next)) return;
+  redoHistory.pop();
+  undoHistory.push(current);
+  if (undoHistory.length > 50) undoHistory.shift();
   updateUndoButton();
 }
 
 document.getElementById('btnUndo').onclick = undoLast;
+document.getElementById('btnRedo').onclick = redoLast;
 
 // ---------- Toevoegen, selecteren, verwijderen ----------
 function addItem(kind, pos) {
@@ -442,6 +474,12 @@ function select(g) {
   selected = g;
   if (g) transform.attach(g); else transform.detach();
   document.body.classList.toggle('sel', !!g);
+  document.body.classList.toggle('props-open', !!g);
+  document.getElementById('btnPropsToggle').setAttribute('aria-expanded', String(!!g));
+  if (g) {
+    document.body.classList.remove('tools-open');
+    document.getElementById('btnToolsToggle').setAttribute('aria-expanded', 'false');
+  }
   renderProps();
 }
 
@@ -550,12 +588,13 @@ function renderProps() {
       <div class="row"><label>Aan <input type="checkbox" id="pOn" ${p.on ? 'checked' : ''}></label></div>
       <div class="row"><label>Sterkte <span id="vInt">${p.intensity}%</span></label>
         <input type="range" id="pInt" min="0" max="100" step="1" value="${p.intensity}"></div>
+      <div class="row"><label>Kleur</label>
+        <input type="color" id="pCol" value="${p.color}" title="Volledig kleurwiel"></div>
+      <details class="advanced-settings"><summary>Meer instellingen</summary>
       <div class="row"><label>Bundelhoek <span id="vAng">${p.angle}°</span></label>
         <input type="range" id="pAng" min="5" max="75" step="1" value="${p.angle}"></div>
       <div class="row"><label>Zachtheid rand <span id="vPen">${Math.round(p.penumbra * 100)}%</span></label>
         <input type="range" id="pPen" min="0" max="1" step="0.01" value="${p.penumbra}"></div>
-      <div class="row"><label>Kleurwiel</label>
-        <input type="color" id="pCol" value="${p.color}" title="Volledig kleurwiel"></div>
       <div class="row"><label>Officieel filter <span id="vFilter">Lee/Rosco</span></label>
         <select id="pFilter"><option value="">Kies Lee of Rosco filter</option>${gelOptions}</select>
         <div class="swatches">${SWATCHES.map(s => `<div class="swatch" title="${s[0]}" data-c="${s[1]}" style="background:${s[1]}"></div>`).join('')}</div></div>
@@ -565,18 +604,21 @@ function renderProps() {
         <input type="range" id="pTilt" min="-30" max="90" step="1" value="${Math.round(R2D(selected.rotation.x))}"></div>
       <div class="row"><label>Hoogte <span id="vH">${selected.position.y.toFixed(1)} m</span></label>
         <input type="range" id="pH" min="0.1" max="7" step="0.1" value="${selected.position.y}"></div>
-      <div class="row"><button id="btnAim">Richt op midden van de vloer</button></div>`;
+      <div class="row"><button id="btnAim">Richt op midden van de vloer</button></div>
+      </details>`;
   } else {
     const deg = Math.round(THREE.MathUtils.radToDeg(selected.rotation.y));
     if (u.kind === 'dancer') html += dancerProps(u);
     else if (u.params?.color) html += `
       <div class="row"><label>Objectkleur</label>
         <input type="color" id="pObjectCol" value="${u.params.color}" title="Officiële kleurwiel"></div>`;
+    html += '<details class="advanced-settings"><summary>Meer instellingen</summary>';
     html += `
       <div class="row"><label>Draaiing <span id="vRot">${deg}°</span></label>
         <input type="range" id="pRot" min="-180" max="180" step="5" value="${deg}"></div>
       <div class="row"><label>Schaal <span id="vSc">${selected.scale.x.toFixed(1)}x</span></label>
-        <input type="range" id="pSc" min="0.5" max="3" step="0.1" value="${selected.scale.x}"></div>`;
+        <input type="range" id="pSc" min="0.5" max="3" step="0.1" value="${selected.scale.x}"></div>
+      </details>`;
   }
   body.innerHTML = html;
   bindProps();
@@ -595,8 +637,8 @@ function bindProps() {
   const recordPropertyEdit = id => {
     const el = $(id);
     if (!el) return;
-    el.addEventListener('pointerdown', pushUndo, { once: true });
-    el.addEventListener('keydown', pushUndo, { once: true });
+    el.addEventListener('pointerdown', pushUndo);
+    el.addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
   };
   if (u.kind === 'lamp') {
     const p = u.params;
@@ -668,7 +710,12 @@ window.addEventListener('keydown', e => {
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault();
-    undoLast();
+    if (e.shiftKey) redoLast(); else undoLast();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+    e.preventDefault();
+    redoLast();
     return;
   }
   if (e.key === 'Delete' || e.key === 'Backspace') removeSelected();
@@ -731,6 +778,15 @@ document.querySelectorAll('.panel').forEach(panel => {
   handle.addEventListener('pointercancel', () => { drag = null; });
 });
 
+document.getElementById('btnToolsToggle').onclick = e => {
+  const open = document.body.classList.toggle('tools-open');
+  e.currentTarget.setAttribute('aria-expanded', String(open));
+};
+document.getElementById('btnPropsToggle').onclick = e => {
+  const open = document.body.classList.toggle('props-open');
+  e.currentTarget.setAttribute('aria-expanded', String(open));
+};
+
 document.getElementById('btnHouse').onclick = e => {
   pushUndo();
   houseOn = !houseOn;
@@ -740,24 +796,26 @@ document.getElementById('btnHouse').onclick = e => {
 };
 
 document.getElementById('floorSize').onchange = e => {
-  pushUndo();
   const [w, d] = e.target.value.split('x').map(Number);
   floorW = w; floorD = d; buildRoom(); setView('free');
 };
+document.getElementById('floorSize').addEventListener('pointerdown', pushUndo);
+document.getElementById('floorSize').addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
 document.getElementById('floorColor').oninput = e => {
   floorColor = e.target.value;
   floorMaterial.color.set(floorColor);
 };
-document.getElementById('floorColor').addEventListener('pointerdown', pushUndo, { once: true });
+document.getElementById('floorColor').addEventListener('pointerdown', pushUndo);
+document.getElementById('floorColor').addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
 
 // ---------- Opslaan en laden ----------
-function serialize() {
-  return JSON.stringify({
+function serialize(includeMusic = true) {
+  const data = {
     floor: document.getElementById('floorSize').value,
     floorColor,
     haze: +document.getElementById('hazeSlider').value / 100,
     houseOn,
-    music: musicData,
+    ...(includeMusic ? { music: musicData } : {}),
     cues,
     items: items.map(g => ({
       id: g.userData.id,
@@ -768,7 +826,8 @@ function serialize() {
       params: g.userData.params || null,
       dist: g.userData.spot ? g.userData.spot.target.position.z : null
     }))
-  });
+  };
+  return JSON.stringify(data);
 }
 
 document.getElementById('btnSave').onclick = () => {
@@ -844,7 +903,7 @@ function loadData(data) {
       return state;
     })
   }));
-  cueSel = -1; renderCues();
+  cueSel = -1; pT = 0; renderCues();
 }
 
 document.getElementById('btnLoad').onclick = () => {
@@ -936,8 +995,8 @@ function setAtmos() {
   bloom.strength = 0.3 + h * 0.4;
 }
 document.getElementById('hazeSlider').oninput = setAtmos;
-document.getElementById('hazeSlider').addEventListener('pointerdown', pushUndo, { once: true });
-document.getElementById('hazeSlider').addEventListener('keydown', pushUndo, { once: true });
+document.getElementById('hazeSlider').addEventListener('pointerdown', pushUndo);
+document.getElementById('hazeSlider').addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
 setAtmos();
 
 // ---------- Prompt: typ wat je wilt zien ----------
@@ -1018,9 +1077,48 @@ Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorC
 
 // ---------- Cues: licht en beweging in de tijd ----------
 // Zet een beeld klaar, voeg het toe als cue, verander iets, voeg de volgende toe. Speel af en alles glijdt van cue naar cue.
-let cues = [], cueSel = -1, playing = false, loopOn = false, pT = 0;
+let cues = [], cueSel = -1, playing = false, paused = false, loopOn = false, pT = 0;
 const clock = new THREE.Clock();
 const $c = id => document.getElementById(id);
+
+function cueDuration(index) { return Math.max(0.5, +cues[index]?.dur || 3); }
+function totalCueDuration() {
+  return cues.slice(1).reduce((total, cue, index) => total + cueDuration(index + 1), 0);
+}
+function cueTimeAtIndex(index) {
+  let time = 0;
+  for (let i = 1; i <= index && i < cues.length; i++) time += cueDuration(i);
+  return time;
+}
+function syncMusicToTimeline() {
+  const total = totalCueDuration();
+  if (!musicData || !Number.isFinite(musicPlayer.duration) || musicPlayer.duration <= 0 || total <= 0) return;
+  musicPlayer.currentTime = Math.min(musicPlayer.duration, (pT / total) * musicPlayer.duration);
+}
+function formatTime(seconds) {
+  const wholeSeconds = Math.floor(seconds);
+  const mins = Math.floor(wholeSeconds / 60);
+  return `${mins}:${String(wholeSeconds - mins * 60).padStart(2, '0')}`;
+}
+function updateCueControls() {
+  const total = totalCueDuration();
+  const seek = $c('cueSeek');
+  seek.max = total;
+  seek.value = Math.min(pT, total);
+  seek.disabled = cues.length < 2;
+  $c('cueTime').textContent = `${formatTime(Math.min(pT, total))} / ${formatTime(total)}`;
+  $c('cuePlay').disabled = cues.length < 2 || playing;
+  $c('cuePause').disabled = !playing;
+  $c('cueStop').disabled = (!playing && !paused && pT === 0) || cues.length === 0;
+  $c('cuePlay').classList.toggle('active', playing);
+  $c('cuePause').classList.toggle('active', paused);
+  $c('cueLoop').classList.toggle('active', loopOn);
+}
+function updateCueSelection() {
+  $c('cueList').querySelectorAll('.cue').forEach((button, index) => {
+    button.classList.toggle('active', index === cueSel);
+  });
+}
 
 function snap() {
   return {
@@ -1140,51 +1238,164 @@ function applyState(a, b, k) {
 function renderCues() {
   $c('cueList').innerHTML = cues.map((c, i) => `<button class="cue ${i === cueSel ? 'active' : ''}" data-i="${i}">${i + 1}</button>`).join('');
   $c('cueList').querySelectorAll('.cue').forEach(b => b.onclick = () => {
-    stopPlay(); cueSel = +b.dataset.i; $c('cueDur').value = cues[cueSel].dur;
-    applyState(cues[cueSel], cues[cueSel], 0); renderCues();
+    stopPlay();
+    cueSel = +b.dataset.i;
+    pT = cueTimeAtIndex(cueSel);
+    $c('cueDur').value = cues[cueSel + 1]?.dur ?? cues[cueSel].dur;
+    applyState(cues[cueSel], cues[cueSel], 0);
+    syncMusicToTimeline();
+    updateCueSelection();
+    updateCueControls();
   });
+  updateCueControls();
 }
 
 function stopPlay() {
   playing = false;
+  paused = false;
   musicPlayer.pause();
-  $c('cuePlay').textContent = 'Speel';
-  $c('cuePlay').classList.remove('active');
+  updateCueControls();
 }
 function say(m) { promptMsg.textContent = m; setTimeout(() => { promptMsg.textContent = ''; }, 4000); }
 
-$c('cueAdd').onclick = () => { pushUndo(); stopPlay(); cues.push(snap()); cueSel = cues.length - 1; renderCues(); };
-$c('cueSet').onclick = () => { if (cueSel >= 0) { pushUndo(); cues[cueSel] = snap(); say('Cue ' + (cueSel + 1) + ' bijgewerkt.'); } };
-$c('cueDel').onclick = () => { if (cueSel >= 0) { pushUndo(); cues.splice(cueSel, 1); cueSel = cues.length - 1; renderCues(); } };
-$c('cueDur').onchange = () => { if (cueSel >= 0) { pushUndo(); cues[cueSel].dur = Math.max(0.5, +$c('cueDur').value || 3); } };
+$c('cueAdd').onclick = () => {
+  pushUndo();
+  stopPlay();
+  cues.push(snap());
+  cueSel = cues.length - 1;
+  pT = cueTimeAtIndex(cueSel);
+  renderCues();
+};
+$c('cueSet').onclick = () => {
+  if (cueSel >= 0) {
+    pushUndo();
+    stopPlay();
+    cues[cueSel] = snap();
+    renderCues();
+    say('Cue ' + (cueSel + 1) + ' bijgewerkt.');
+  }
+};
+$c('cueDel').onclick = () => {
+  if (cueSel >= 0) {
+    pushUndo();
+    stopPlay();
+    cues.splice(cueSel, 1);
+    cueSel = cues.length - 1;
+    pT = cueTimeAtIndex(Math.max(cueSel, 0));
+    renderCues();
+  }
+};
+$c('cueDur').addEventListener('pointerdown', pushUndo);
+$c('cueDur').addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
+$c('cueDur').onchange = () => {
+  if (cueSel >= 0) {
+    stopPlay();
+    const duration = Math.min(30, Math.max(0.5, +$c('cueDur').value || 3));
+    const transitionCue = cues[cueSel + 1] || cues[cueSel];
+    transitionCue.dur = duration;
+    $c('cueDur').value = duration;
+    updateCueControls();
+  }
+};
 $c('cueLoop').onclick = e => {
   loopOn = !loopOn;
   musicPlayer.loop = loopOn;
   e.target.classList.toggle('active', loopOn);
+  updateCueControls();
 };
 $c('cuePlay').onclick = () => {
-  if (playing) { stopPlay(); return; }
   if (cues.length < 2) { say('Maak eerst minstens twee cues met + Cue.'); return; }
-  select(null); playing = true; pT = 0;
-  $c('cuePlay').textContent = 'Stop'; $c('cuePlay').classList.add('active');
+  if (pT >= totalCueDuration()) pT = 0;
+  select(null);
+  playing = true;
+  paused = false;
   if (musicData) {
-    musicPlayer.currentTime = 0;
+    if (pT === 0) musicPlayer.currentTime = 0;
+    else syncMusicToTimeline();
     musicPlayer.play().catch(() => say('De browser kan de muziek niet afspelen. Controleer het audiobestand.'));
   }
+  updateCueControls();
 };
+$c('cuePause').onclick = () => {
+  if (!playing) return;
+  playing = false;
+  paused = true;
+  musicPlayer.pause();
+  updateCueControls();
+};
+$c('cueStop').onclick = () => {
+  stopPlay();
+  pT = 0;
+  if (musicPlayer.readyState > 0) musicPlayer.currentTime = 0;
+  if (cues.length) {
+    cueSel = 0;
+    applyCuesAtTime(0);
+    updateCueSelection();
+  }
+  updateCueControls();
+};
+musicPlayer.addEventListener('loadedmetadata', () => {
+  if (!playing && pT > 0) syncMusicToTimeline();
+});
+$c('cueSeek').oninput = e => {
+  const time = +e.target.value;
+  stopPlay();
+  pT = time;
+  applyCuesAtTime(pT);
+  syncMusicToTimeline();
+};
+
+const timelineToggle = $c('btnTimelineToggle');
+timelineToggle.onclick = () => {
+  const timeline = $c('cueTimeline');
+  timeline.hidden = !timeline.hidden;
+  timelineToggle.setAttribute('aria-expanded', String(!timeline.hidden));
+};
+
+function applyCuesAtTime(time) {
+  if (!cues.length) {
+    updateCueControls();
+    return;
+  }
+  const total = totalCueDuration();
+  pT = Math.max(0, Math.min(time, total));
+  if (cues.length === 1 || pT >= total) {
+    cueSel = cues.length - 1;
+    const last = cues[cueSel];
+    $c('cueDur').value = last.dur;
+    applyState(last, last, 0);
+  } else {
+    let elapsed = 0;
+    for (let i = 0; i < cues.length - 1; i++) {
+      const duration = cueDuration(i + 1);
+      if (pT < elapsed + duration || i === cues.length - 2) {
+        const k = Math.min((pT - elapsed) / duration, 1);
+        $c('cueDur').value = cues[i + 1].dur;
+        applyState(cues[i], cues[i + 1], k * k * (3 - 2 * k));
+        cueSel = i;
+        break;
+      }
+      elapsed += duration;
+    }
+  }
+  updateCueSelection();
+  updateCueControls();
+}
 
 function tickCues(dt) {
   if (!playing) return;
+  const total = totalCueDuration();
   pT += dt;
-  let t = pT, i = 0;
-  while (i < cues.length - 1 && t >= cues[i + 1].dur) { t -= cues[i + 1].dur; i++; }
-  if (i >= cues.length - 1) {
-    if (loopOn) { pT = 0; i = 0; t = 0; }
-    else { applyState(cues[i], cues[i], 0); cueSel = i; stopPlay(); renderCues(); return; }
+  if (loopOn && total > 0) pT %= total;
+  else if (pT >= total) {
+    applyCuesAtTime(total);
+    playing = false;
+    paused = false;
+    musicPlayer.pause();
+    updateCueControls();
+    return;
   }
-  const k = Math.min(t / cues[i + 1].dur, 1);
-  applyState(cues[i], cues[i + 1], k * k * (3 - 2 * k));
-  if (cueSel !== i) { cueSel = i; renderCues(); }
+  applyCuesAtTime(pT);
 }
 
 // ---------- Startopstelling ----------
@@ -1220,6 +1431,7 @@ function startScene() {
 startScene();
 historyReady = true;
 updateUndoButton();
+updateCueControls();
 
 // ---------- Render ----------
 function resize() {

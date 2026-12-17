@@ -34,7 +34,7 @@
   </div>
 </header>
 
-<aside class="panel left">
+<aside class="panel left" id="toolsPanel">
   <h3>Toevoegen</h3>
   <div class="group">
     <div class="label">Mensen en objecten</div>
@@ -73,12 +73,21 @@
 </aside>
 
 <div id="cueBar">
-  <button id="btnUndo" title="Maak de laatste wijziging ongedaan (Ctrl/Cmd+Z)" disabled>Ongedaan maken</button>
-  <button id="cueAdd" title="Sla het huidige beeld en de gekozen danseracties op als cue">+ Cue</button>
+  <div id="cueTransport" class="pill">
+  <button id="btnUndo" aria-label="Ongedaan maken" title="Maak de laatste wijziging ongedaan (Ctrl/Cmd+Z)" disabled><span class="full-label">Ongedaan maken</span><span class="compact-label" aria-hidden="true">↶</span></button>
+  <button id="btnRedo" aria-label="Opnieuw" title="Herhaal de ongedaan gemaakte handeling (Ctrl/Cmd+Y)" disabled><span class="full-label">Opnieuw</span><span class="compact-label" aria-hidden="true">↷</span></button>
+  <button id="cueAdd" aria-label="Cue toevoegen" title="Sla het huidige beeld en de gekozen danseracties op als cue"><span class="full-label">+ Cue</span><span class="compact-label" aria-hidden="true">＋</span></button>
+  <button id="cuePlay" aria-label="Speel cues af"><span class="full-label">Speel</span><span class="compact-label" aria-hidden="true">▶</span></button>
+  <button id="cuePause" aria-label="Pauzeer cues" disabled><span class="full-label">Pauze</span><span class="compact-label" aria-hidden="true">Ⅱ</span></button>
+  <button id="cueStop" aria-label="Stop cues" disabled><span class="full-label">Stop</span><span class="compact-label" aria-hidden="true">■</span></button>
+  <button id="btnTimelineToggle" aria-label="Tijdlijn tonen of verbergen" aria-expanded="false" aria-controls="cueTimeline"><span class="full-label">Tijdlijn</span><span class="compact-label" aria-hidden="true">Cues</span></button>
+  <span id="cueTime" aria-live="off">0:00 / 0:00</span>
+  </div>
+  <div id="cueTimeline" class="timeline-popover" hidden>
+  <label class="scrubber" for="cueSeek">Positie <input id="cueSeek" type="range" min="0" max="0" step="0.01" value="0" disabled></label>
   <span id="cueList"></span>
   <button id="cueSet" title="Overschrijf de gekozen cue met wat je nu ziet">Werk cue bij</button>
-  <label>Duur <input id="cueDur" type="number" min="0.5" max="30" step="0.5" value="3"> s</label>
-  <button id="cuePlay">Speel</button>
+  <label>Duur tot volgende cue <input id="cueDur" type="number" min="0.5" max="30" step="0.5" value="3"> s</label>
   <button id="cueLoop">Herhaal</button>
   <button id="cueDel" class="danger">Verwijder cue</button>
   <label class="musicPick" title="Audiobestand tot 25 MB, opgeslagen in het lichtplan">Muziek <input type="file" id="musicFile" accept="audio/*"></label>
@@ -86,6 +95,11 @@
   <audio id="musicPlayer" controls preload="none"></audio>
   <button id="btnImport">Open lichtplan</button>
   <input type="file" id="planFile" accept=".json,application/json" hidden>
+  </div>
+</div>
+<div id="menuDock" class="pill">
+  <button id="btnToolsToggle" aria-expanded="false" aria-controls="toolsPanel">Objecten</button>
+  <button id="btnPropsToggle" aria-expanded="false" aria-controls="props">Eigenschappen</button>
 </div>
 <form id="promptBar" autocomplete="off">
   <input id="promptInput" type="text" placeholder="Typ bijv: 3 dansers, profielspot blauw links, haze 40">
