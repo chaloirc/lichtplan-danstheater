@@ -338,7 +338,8 @@ const LAMP_TYPES = {
   par:        { label: 'PAR',         angle: 24, penumbra: 0.30, intensity: 160, color: '#ffd9a0', mount: 'bar',   hard: false },
   wash:       { label: 'Wash',        angle: 60, penumbra: 1.00, intensity: 110, color: '#b8d4ff', mount: 'bar',   hard: false },
   sidetower:  { label: 'Zijlicht',    angle: 28, penumbra: 0.35, intensity: 170, color: '#ffffff', mount: 'tower', hard: false },
-  floorlight: { label: 'Vloerlamp',   angle: 40, penumbra: 0.50, intensity: 100, color: '#ffffff', mount: 'floor', hard: false }
+  floorlight: { label: 'Vloerlamp',   angle: 40, penumbra: 0.50, intensity: 100, color: '#ffffff', mount: 'floor', hard: false },
+  ledbar:     { label: 'Ledbalk (10 lampjes)', angle: 32, penumbra: 0.45, intensity: 40, color: '#ffffff', mount: 'bar', hard: false, ledCount: 10 }
 };
 
 function makeStand() {
@@ -358,13 +359,30 @@ function makeLamp(type) {
   const g = new THREE.Group();
   g.rotation.order = 'YXZ'; // pan eerst, dan kantelen
   const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1a1c22, roughness: 0.4, metalness: 0.6 });
+  const lenses = [];
 
-  const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.35, 16), bodyMat);
-  housing.rotation.x = Math.PI / 2;
-  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.13, 20),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(t.color) }));
-  lens.position.z = 0.18; // de lamp kijkt langs zijn +z as
-  g.add(housing, lens);
+  if (t.ledCount) {
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.13, 0.18), bodyMat);
+    g.add(housing);
+    for (let i = 0; i < t.ledCount; i++) {
+      const x = (i - (t.ledCount - 1) / 2) * 0.18;
+      const rim = new THREE.Mesh(new THREE.RingGeometry(0.047, 0.064, 16), bodyMat);
+      rim.position.set(x, 0, 0.096);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.047, 16),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(t.color) }));
+      lens.position.set(x, 0, 0.098);
+      g.add(rim, lens);
+      lenses.push(lens);
+    }
+  } else {
+    const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.35, 16), bodyMat);
+    housing.rotation.x = Math.PI / 2;
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.13, 20),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(t.color) }));
+    lens.position.z = 0.18; // de lamp kijkt langs zijn +z as
+    g.add(housing, lens);
+    lenses.push(lens);
+  }
 
   if (t.mount === 'floor') {
     const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.04, 20), bodyMat);
@@ -373,23 +391,33 @@ function makeLamp(type) {
   }
 
   // Het echte licht: SpotLight met fysisch kloppende afname met afstand
-  const spot = new THREE.SpotLight(new THREE.Color(t.color), t.intensity, 40,
-    THREE.MathUtils.degToRad(t.angle), t.penumbra, 2);
-  spot.castShadow = true;
-  spot.shadow.mapSize.set(1024, 1024);
-  spot.shadow.bias = -0.0004;
-  spot.shadow.radius = t.hard ? 1 : 6;
-  spot.shadow.camera.near = 0.5;
-  spot.shadow.camera.far = 40;
-  g.add(spot);
-  g.add(spot.target);
-  spot.target.position.set(0, 0, 5);
-
-  const cone = makeCone(spot);
-  g.add(cone);
+  const spots = [], cones = [];
+  for (let i = 0; i < (t.ledCount || 1); i++) {
+    const x = t.ledCount ? (i - (t.ledCount - 1) / 2) * 0.18 : 0;
+    const spot = new THREE.SpotLight(new THREE.Color(t.color), t.intensity, 40,
+      THREE.MathUtils.degToRad(t.angle), t.penumbra, 2);
+    spot.position.x = x;
+    spot.castShadow = !t.ledCount;
+    if (spot.castShadow) {
+      spot.shadow.mapSize.set(1024, 1024);
+      spot.shadow.bias = -0.0004;
+      spot.shadow.radius = t.hard ? 1 : 6;
+      spot.shadow.camera.near = 0.5;
+      spot.shadow.camera.far = 40;
+    }
+    g.add(spot);
+    g.add(spot.target);
+    spot.target.position.set(x, 0, 5);
+    const cone = makeCone(spot);
+    cone.position.copy(spot.position);
+    g.add(cone);
+    spots.push(spot);
+    cones.push(cone);
+  }
 
   g.userData = {
-    kind: 'lamp', lampType: type, label: t.label, lens, spot, cone, maxIntensity: t.intensity,
+    kind: 'lamp', lampType: type, label: t.label, lens: lenses[0], lenses, spot: spots[0], spots,
+    cone: cones[0], cones, maxIntensity: t.intensity,
     params: { intensity: 100, angle: t.angle, penumbra: t.penumbra, color: t.color, on: true }
   };
   if (t.mount === 'tower') g.userData.stand = makeStand();
@@ -423,12 +451,15 @@ function makeCone(spot) {
 
 function updateCone(g) {
   const u = g.userData;
-  const len = Math.min(u.spot.target.position.length(), 16);
-  const radius = Math.tan(u.spot.angle) * len;
-  u.cone.scale.set(radius, radius, len);
-  u.cone.material.uniforms.color.value.copy(u.spot.color);
-  u.cone.material.uniforms.power.value = u.params.on ? u.params.intensity / 100 : 0;
-  u.cone.visible = u.params.on;
+  u.spots.forEach((spot, i) => {
+    const cone = u.cones[i];
+    const len = Math.min(spot.position.distanceTo(spot.target.position), 16);
+    const radius = Math.tan(spot.angle) * len;
+    cone.scale.set(radius, radius, len);
+    cone.material.uniforms.color.value.copy(spot.color);
+    cone.material.uniforms.power.value = u.params.on ? u.params.intensity / 100 : 0;
+    cone.visible = u.params.on;
+  });
 }
 
 function updateStand(g) {
@@ -438,6 +469,10 @@ function updateStand(g) {
   s.position.set(g.position.x, 0, g.position.z);
   s.userData.pole.scale.y = h;
   s.userData.pole.position.y = h / 2;
+}
+
+function setLampDistance(g, distance) {
+  g.userData.spots.forEach(spot => spot.target.position.set(spot.position.x, 0, distance));
 }
 
 function lampCount() { return items.filter(g => g.userData.kind === 'lamp').length; }
@@ -545,7 +580,7 @@ function addItem(kind, pos) {
 
 function aimLamp(g, point) {
   g.lookAt(point); // een groep kijkt met +z naar het punt
-  g.userData.spot.target.position.set(0, 0, Math.max(point.distanceTo(g.position), 1));
+  setLampDistance(g, Math.max(point.distanceTo(g.position), 1));
 }
 
 function select(g, additive = false, keepToolsOpen = false) {
@@ -616,7 +651,7 @@ document.getElementById('clearActorLightSelection').onclick = () => select(null)
 function disposeItem(g) {
   scene.remove(g);
   if (g.userData.stand) scene.remove(g.userData.stand);
-  if (g.userData.spot) g.userData.spot.dispose();
+  g.userData.spots?.forEach(spot => spot.dispose());
 }
 
 function removeSelected() {
@@ -649,7 +684,7 @@ function duplicateSelected() {
   }
   if (u.kind === 'lamp') {
     Object.assign(copy.userData.params, u.params);
-    copy.userData.spot.target.position.copy(u.spot.target.position);
+    setLampDistance(copy, u.spot.target.position.z);
     applyLamp(copy);
   } else if (u.params?.color) {
     setObjectColor(copy, u.params.color);
@@ -693,11 +728,14 @@ const SWATCHES = GEL_FILTERS.slice(0, 18).map(f => [f[2], f[3]]);
 
 function applyLamp(g) {
   const u = g.userData, p = u.params;
-  u.spot.intensity = p.on ? u.maxIntensity * p.intensity / 100 : 0;
-  u.spot.angle = THREE.MathUtils.degToRad(p.angle);
-  u.spot.penumbra = p.penumbra;
-  u.spot.color.set(p.color);
-  u.lens.material.color.set(p.color).multiplyScalar(p.on ? Math.max(p.intensity / 100, 0.08) : 0.08);
+  u.spots.forEach(spot => {
+    spot.intensity = p.on ? u.maxIntensity * p.intensity / 100 : 0;
+    spot.angle = THREE.MathUtils.degToRad(p.angle);
+    spot.penumbra = p.penumbra;
+    spot.color.set(p.color);
+  });
+  const lensBrightness = p.on ? Math.max(p.intensity / 100, 0.08) : 0.08;
+  u.lenses.forEach(lens => lens.material.color.set(p.color).multiplyScalar(lensBrightness));
   updateCone(g);
 }
 
@@ -1119,7 +1157,7 @@ function loadData(data) {
         }
         Object.assign(g.userData.params, params);
       }
-      g.userData.spot.target.position.set(0, 0, s.dist || 6);
+      setLampDistance(g, s.dist || 6);
       applyLamp(g);
     } else if (g.userData.kind === 'dancer' && s.params) {
       setPose(g, s.params.pose);
@@ -1245,7 +1283,7 @@ setAtmos();
 const COLORS = { 'warm wit': '#ffe2b8', 'koud wit': '#cfe3ff', wit: '#ffffff', rood: '#ff2d3d', blauw: '#2d5bff', groen: '#2dff7a',
   amber: '#ff9a3c', oranje: '#ff9a3c', geel: '#ffe14d', magenta: '#ff3fb4', roze: '#ff3fb4', cyaan: '#27d9ff', paars: '#9b7bff', lavendel: '#9b7bff' };
 const KINDS = { dansers: 'dancer', danser: 'dancer', kubus: 'box', podium: 'platform', scherm: 'screen', zuil: 'cylinder',
-  profielspot: 'profile', fresnel: 'fresnel', par: 'par', wash: 'wash', zijlicht: 'sidetower', vloerlamp: 'floorlight' };
+  profielspot: 'profile', fresnel: 'fresnel', par: 'par', wash: 'wash', zijlicht: 'sidetower', vloerlamp: 'floorlight', ledbalk: 'ledbar' };
 const NUMS = { een: 1, 'één': 1, twee: 2, drie: 3, vier: 4, vijf: 5, zes: 6, zeven: 7, acht: 8 };
 const longest = (obj, seg) => Object.keys(obj).sort((x, y) => y.length - x.length).find(k => new RegExp('\\b' + k + '\\b').test(seg));
 
@@ -1313,7 +1351,7 @@ document.getElementById('btnAiCopy').onclick = () => {
   const txt = `Maak een lichtplan voor danstheater als JSON, alleen de JSON, zonder uitleg. Formaat:
 {"floor":"12x10","floorColor":"#090a0d","items":[{"key":"dancer","pos":[x,0,z],"rot":[0,0,0],"scale":1,"params":{"pose":"Staan","costume":"#222633","skinColor":"#c9a58a"}},
 {"key":"profile","pos":[x,hoogte,z],"rot":[kantel,draai,0],"scale":1,"dist":6,"params":{"intensity":100,"angle":19,"penumbra":0.1,"color":"#ffffff","on":true}}]}
-Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight. Bij dansers is skinColor de huidskleur als hex en costume de kostuumkleur. Danser-acties voor cues: Staan, Lopen, Rennen, Springen, Kruipen, Koprollen, Handstand lopen, Meditatie, Liggen, Armen wijd, Armen omhoog, Uitvalspas, Bukken. Plaats dansers op verschillende plekken in opeenvolgende cues om hun verplaatsing en actie af te spelen. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
+Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight, ledbar (10 lampjes). Bij dansers is skinColor de huidskleur als hex en costume de kostuumkleur. Danser-acties voor cues: Staan, Lopen, Rennen, Springen, Kruipen, Koprollen, Handstand lopen, Meditatie, Liggen, Armen wijd, Armen omhoog, Uitvalspas, Bukken. Plaats dansers op verschillende plekken in opeenvolgende cues om hun verplaatsing en actie af te spelen. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
   navigator.clipboard.writeText(txt).then(() => { promptMsg.textContent = 'Instructie gekopieerd. Plak hem in een AI-chat en plak de JSON daarna hier.'; setTimeout(() => { promptMsg.textContent = ''; }, 6000); });
 };
 
@@ -1487,7 +1525,7 @@ function applyState(a, b, k) {
       const q = u.params;
       q.on = true; q.intensity = L(o.int, p.int); q.angle = L(o.ang, p.ang); q.penumbra = L(o.pen, p.pen);
       q.color = '#' + new THREE.Color(o.col).lerp(new THREE.Color(p.col), k).getHexString();
-      u.spot.target.position.set(0, 0, L(o.dist, p.dist));
+      setLampDistance(g, L(o.dist, p.dist));
       applyLamp(g);
     }
   });
