@@ -142,12 +142,13 @@ const POSES = {
   'Armen omhoog': { a: [[2.8, 0, .1], [2.8, 0, .1]], l: [[0, .06, 0], [0, .06, 0]], y: 0, lean: 0 },
   'Uitvalspas':   { a: [[1.3, .3, .2], [1.3, .3, .2]], l: [[.9, .1, .9], [-.5, .1, .4]], y: -.17, lean: .12 },
   'Bukken':       { a: [[.2, .9, .3], [.2, .9, .3]], l: [[.7, .05, 1.2], [.7, .05, 1.2]], y: -.16, lean: .9 },
-  'Zitten':       { a: [[.3, .1, .2], [.3, .1, .2]], l: [[-1.25, 0, 1.25], [-1.25, 0, 1.25]], y: -.28, lean: .08 },
+  'Meditatie':    { a: [[.42, .3, .7], [.42, .3, .7]], l: [[2.7, 1.34, 2.62], [2.7, 1.34, 2.62]], y: -.7, lean: 0 },
+  'Liggen':       { a: [[.12, 0, .1], [.12, 0, .1]], l: [[-1.57, .04, .05], [-1.57, .04, .05]], y: -.8, lean: 1.57 },
   'Lopen':        { a: [[.12, 0, .1], [.12, 0, .1]], l: [[0, .04, 0], [0, .04, 0]], y: 0, lean: .06 },
   'Rennen':       { a: [[.65, 0, .08], [.65, 0, .08]], l: [[.15, .04, .1], [.15, .04, .1]], y: 0, lean: .24 },
-  'Kruipen':      { a: [[.35, 0, .08], [.35, 0, .08]], l: [[.25, .04, .2], [.25, .04, .2]], y: -.2, lean: 1.05 },
-  'Koprollen':    { a: [[1.1, 0, .1], [1.1, 0, .1]], l: [[.7, .1, .5], [.7, .1, .5]], y: -.04, lean: .35 },
-  'Handstand lopen': { a: [[.2, 0, .1], [.2, 0, .1]], l: [[.35, .04, .1], [.35, .04, .1]], y: 0, lean: 0 },
+  'Kruipen':      { a: [[.15, 1.3, .15], [.15, 1.3, .15]], l: [[.1, .04, 1.65], [.1, .04, 1.65]], y: -.5, lean: 1.4 },
+  'Koprollen':    { a: [[.45, .3, 1.0], [.45, .3, 1.0]], l: [[1.45, .1, 2.15], [1.45, .1, 2.15]], y: -.5, lean: .55 },
+  'Handstand lopen': { a: [[2.7, 0, .08], [2.7, 0, .08]], l: [[0, .04, .05], [0, .04, .05]], y: 0, lean: 0 },
   'Springen':     { a: [[2.2, 0, .2], [2.2, 0, .2]], l: [[.6, .25, 1], [-.3, .25, .9]], y: 0, lean: 0 },
   'Sprong':       { a: [[2.2, 0, .2], [2.2, 0, .2]], l: [[.6, .25, 1], [-.3, .25, .9]], y: .4, lean: 0 }
 };
@@ -186,7 +187,7 @@ function makeDancer() {
   nose.rotation.x = Math.PI / 2;
   nose.position.set(0, 0.77, 0.12);
   torso.add(nose);
-  const j = { hip, torso, sh: [], el: [], th: [], kn: [] };
+  const j = { hip, torso, sh: [], el: [], th: [], kn: [], feet: [] };
   [-1, 1].forEach((s, i) => {
     const sh = new THREE.Group(); sh.position.set(s * 0.23, 0.56, 0);
     sh.add(ball(0.065, cloth), limb(0.3, 0.055, 0.045, skin));
@@ -202,18 +203,51 @@ function makeDancer() {
     shoe.position.set(0, -0.45, 0.08);
     shoe.castShadow = true;
     kn.add(ball(0.06, cloth), limb(0.46, 0.058, 0.04, cloth), shoe);
-    th.add(kn); hip.add(th); j.th[i] = th; j.kn[i] = kn;
+    th.add(kn); hip.add(th); j.th[i] = th; j.kn[i] = kn; j.feet[i] = shoe;
   });
   g.userData = {
     kind: 'dancer', label: 'Danser', j, cloth, skin,
     params: { pose: 'Staan', costume: '#222633', skinColor: '#c9a58a' }
   };
+  g.userData.floorMeshes = [];
+  hip.traverse(part => {
+    if (part.isMesh) g.userData.floorMeshes.push(part);
+  });
   setPose(g, 'Staan');
   return g;
 }
+const floorActions = new Set(['Meditatie', 'Liggen', 'Kruipen', 'Koprollen']);
+const currentAction = name => name === 'Zitten' ? 'Meditatie' : name;
+
+function groundDancer(g, weight = 1, floorOffset = 0) {
+  g.updateWorldMatrix(true, true);
+  let lowest = Infinity;
+  for (const mesh of g.userData.floorMeshes) {
+    const positions = mesh.geometry.attributes.position;
+    const m = mesh.matrixWorld.elements;
+    for (let i = 0; i < positions.count; i++) {
+      const y = m[1] * positions.getX(i) + m[5] * positions.getY(i) + m[9] * positions.getZ(i) + m[13];
+      lowest = Math.min(lowest, y);
+    }
+  }
+  const verticalScale = g.matrixWorld.elements[5];
+  if (Math.abs(verticalScale) > 0.0001) {
+    const floorY = g.matrixWorld.elements[13] + floorOffset * (g.parent?.matrixWorld.elements[5] ?? 1);
+    g.userData.j.hip.position.y += (floorY - lowest) / verticalScale * weight;
+  }
+}
 function poseVals(name) {
-  const p = POSES[name] || POSES['Staan'];
+  const p = POSES[currentAction(name)] || POSES['Staan'];
   return [p.y, p.lean, ...p.a[0], ...p.a[1], ...p.l[0], ...p.l[1]];
+}
+function setCrawlFeet(g, weight) {
+  g.userData.j.feet.forEach(foot => {
+    foot.position.z = 0.08 * (1 - weight);
+    foot.rotation.x = Math.PI / 2 * (1 - weight);
+  });
+}
+function setMeditationLegs(g, weight) {
+  g.userData.j.th.forEach((thigh, i) => { thigh.rotation.y = (i ? 1 : -1) * 0.74 * weight; });
 }
 function applyPoseVals(g, v) {
   const j = g.userData.j; g.userData.pv = v;
@@ -225,10 +259,14 @@ function applyPoseVals(g, v) {
   });
 }
 function setPose(g, name) {
-  const pose = name === 'Sprong' ? 'Springen' : name;
+  const pose = name === 'Sprong' ? 'Springen' : currentAction(name);
   const n = POSES[pose] ? pose : 'Staan';
   g.userData.params.pose = n;
+  g.userData.j.hip.rotation.x = 0;
+  setCrawlFeet(g, n === 'Kruipen' ? 1 : 0);
   applyPoseVals(g, poseVals(n));
+  setMeditationLegs(g, n === 'Meditatie' ? 1 : 0);
+  if (floorActions.has(n)) groundDancer(g);
 }
 function setCostume(g, hex) { g.userData.params.costume = hex; g.userData.cloth.color.set(hex); }
 function setSkinColor(g, hex) {
@@ -1067,6 +1105,9 @@ function loadData(data) {
     ...cue,
     it: (cue.it || []).map(state => {
       const item = items.find(g => g.userData.id === state.id);
+      if (item?.userData.kind === 'dancer' && state.action === 'Zitten') {
+        return { ...state, action: 'Meditatie', pv: poseVals('Meditatie') };
+      }
       if (legacyIntensity && item?.userData.kind === 'lamp') {
         return { ...state, int: Math.min(100, Math.round(state.int / item.userData.maxIntensity * 100)) };
       }
@@ -1241,7 +1282,7 @@ document.getElementById('btnAiCopy').onclick = () => {
   const txt = `Maak een lichtplan voor danstheater als JSON, alleen de JSON, zonder uitleg. Formaat:
 {"floor":"12x10","floorColor":"#090a0d","items":[{"key":"dancer","pos":[x,0,z],"rot":[0,0,0],"scale":1,"params":{"pose":"Staan","costume":"#222633","skinColor":"#c9a58a"}},
 {"key":"profile","pos":[x,hoogte,z],"rot":[kantel,draai,0],"scale":1,"dist":6,"params":{"intensity":100,"angle":19,"penumbra":0.1,"color":"#ffffff","on":true}}]}
-Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight. Bij dansers is skinColor de huidskleur als hex en costume de kostuumkleur. Danser-acties voor cues: Staan, Lopen, Rennen, Springen, Kruipen, Koprollen, Handstand lopen, Zitten, Armen wijd, Armen omhoog, Uitvalspas, Bukken. Plaats dansers op verschillende plekken in opeenvolgende cues om hun verplaatsing en actie af te spelen. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
+Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight. Bij dansers is skinColor de huidskleur als hex en costume de kostuumkleur. Danser-acties voor cues: Staan, Lopen, Rennen, Springen, Kruipen, Koprollen, Handstand lopen, Meditatie, Liggen, Armen wijd, Armen omhoog, Uitvalspas, Bukken. Plaats dansers op verschillende plekken in opeenvolgende cues om hun verplaatsing en actie af te spelen. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
   navigator.clipboard.writeText(txt).then(() => { promptMsg.textContent = 'Instructie gekopieerd. Plak hem in een AI-chat en plak de JSON daarna hier.'; setTimeout(() => { promptMsg.textContent = ''; }, 6000); });
 };
 
@@ -1312,9 +1353,11 @@ function applyState(a, b, k) {
     g.position.set(L(o.pos[0], p.pos[0]), baseY, L(o.pos[2], p.pos[2]));
     g.rotation.set(L(o.rot[0], p.rot[0]), L(o.rot[1], p.rot[1]), L(o.rot[2], p.rot[2]));
     if (u.kind === 'dancer') {
-      const actionA = o.action || 'Staan', actionB = p.action || actionA;
+      const actionA = currentAction(o.action || 'Staan'), actionB = currentAction(p.action || actionA);
       u.params.pose = k < 0.5 ? actionA : actionB;
-      const pv = o.pv.map((x, i) => L(x, (p.pv || o.pv)[i]));
+      const poseA = floorActions.has(actionA) ? poseVals(actionA) : o.pv;
+      const poseB = floorActions.has(actionB) ? poseVals(actionB) : (p.pv || o.pv);
+      const pv = poseA.map((x, i) => L(x, poseB[i]));
       const actionWeight = action => actionA === actionB
         ? (actionA === action ? 1 : 0)
         : (actionA === action ? 1 - k : 0) + (actionB === action ? k : 0);
@@ -1323,10 +1366,14 @@ function applyState(a, b, k) {
       const jump = actionWeight('Springen') + actionWeight('Sprong');
       const crawl = actionWeight('Kruipen');
       const roll = actionWeight('Koprollen');
+      const sit = actionWeight('Meditatie');
+      const lie = actionWeight('Liggen');
       const handstand = actionWeight('Handstand lopen');
+      setCrawlFeet(g, crawl);
       const dx = p.pos[0] - o.pos[0], dz = p.pos[2] - o.pos[2];
+      const floorWeight = Math.min(1, sit + lie + crawl + roll);
       const autoWalk = Math.hypot(dx, dz) > 0.02
-        ? (1 - Math.max(run, jump, crawl, roll, handstand)) * Math.min(1, k * 8, (1 - k) * 8)
+        ? (1 - Math.max(run, jump, floorWeight, handstand)) * Math.min(1, k * 8, (1 - k) * 8)
         : 0;
       const walkCycle = Math.max(walk, autoWalk);
       const walkPhase = pT * Math.PI * 3.2;
@@ -1353,16 +1400,14 @@ function applyState(a, b, k) {
       pv[7] += 0.8 * run;
 
       const crawlStride = Math.sin(crawlPhase);
-      pv[1] += (1.05 - pv[1]) * crawl;
-      pv[0] += (-0.2 - pv[0]) * crawl;
-      pv[2] += 0.25 * crawl;
-      pv[5] += 0.25 * crawl;
-      pv[3] += crawlStride * 0.4 * crawl;
-      pv[6] -= crawlStride * 0.4 * crawl;
-      pv[8] += crawlStride * 0.35 * crawl;
-      pv[11] -= crawlStride * 0.35 * crawl;
-      pv[10] += Math.max(0, -crawlStride) * 0.45 * crawl;
-      pv[13] += Math.max(0, crawlStride) * 0.45 * crawl;
+      pv[1] += (1.4 - pv[1]) * crawl;
+      pv[0] += (-0.5 - pv[0]) * crawl;
+      pv[3] += crawlStride * 0.08 * crawl;
+      pv[6] -= crawlStride * 0.08 * crawl;
+      pv[8] += crawlStride * 0.08 * crawl;
+      pv[11] -= crawlStride * 0.08 * crawl;
+      pv[10] += Math.max(0, -crawlStride) * 0.08 * crawl;
+      pv[13] += Math.max(0, crawlStride) * 0.08 * crawl;
 
       const jumpLift = Math.max(0, Math.sin(jumpPhase));
       pv[2] += jumpLift * 0.75 * jump;
@@ -1372,14 +1417,20 @@ function applyState(a, b, k) {
       g.position.y = baseY
         + (1 - Math.cos(walkPhase * 2)) * 0.035 * walkCycle
         + (1 - Math.cos(runPhase * 2)) * 0.09 * run
-        + jumpLift * 0.72 * jump;
+        + jumpLift * 0.72 * jump
+        + 0.18 * handstand;
 
       if (roll > 0) {
         const sameAction = actionA === 'Koprollen' && actionB === 'Koprollen';
         const rollProgress = sameAction ? (pT % 2) / 2 : k;
         const easedProgress = rollProgress * rollProgress * (3 - 2 * rollProgress);
         u.j.hip.rotation.x = easedProgress * Math.PI * 2;
-        g.position.y += Math.sin(Math.PI * rollProgress) * 0.18 * roll;
+        pv[4] += 0.55 * roll;
+        pv[7] += 0.55 * roll;
+        pv[8] += 0.18 * roll;
+        pv[11] += 0.18 * roll;
+        pv[10] += 0.35 * roll;
+        pv[13] += 0.35 * roll;
       } else if (handstand > 0) {
         u.j.hip.rotation.x = Math.PI * handstand;
         const handPhase = pT * Math.PI * 3.2;
@@ -1398,6 +1449,8 @@ function applyState(a, b, k) {
         g.rotation.y += headingDiff * movementWeight;
       }
       applyPoseVals(g, pv);
+      setMeditationLegs(g, sit);
+      if (floorWeight > 0) groundDancer(g, 1 - Math.max(jump, run, handstand), baseY - g.position.y);
     }
     if (u.kind === 'lamp') {
       const q = u.params;
