@@ -145,9 +145,9 @@ const POSES = {
   'Zitten':       { a: [[.3, .1, .2], [.3, .1, .2]], l: [[-1.25, 0, 1.25], [-1.25, 0, 1.25]], y: -.28, lean: .08 },
   'Lopen':        { a: [[.12, 0, .1], [.12, 0, .1]], l: [[0, .04, 0], [0, .04, 0]], y: 0, lean: .06 },
   'Rennen':       { a: [[.65, 0, .08], [.65, 0, .08]], l: [[.15, .04, .1], [.15, .04, .1]], y: 0, lean: .24 },
-  'Kruipen':      { a: [[.35, 0, .08], [.35, 0, .08]], l: [[.25, .04, .2], [.25, .04, .2]], y: -.2, lean: 1.05 },
-  'Koprollen':    { a: [[1.1, 0, .1], [1.1, 0, .1]], l: [[.7, .1, .5], [.7, .1, .5]], y: -.04, lean: .35 },
-  'Handstand lopen': { a: [[.2, 0, .1], [.2, 0, .1]], l: [[.35, .04, .1], [.35, .04, .1]], y: 0, lean: 0 },
+  'Kruipen':      { a: [[.15, .65, .3], [.15, .65, .3]], l: [[.45, .04, 1.25], [.45, .04, 1.25]], y: -.5, lean: 1.4 },
+  'Koprollen':    { a: [[.45, .15, 1.0], [.45, .15, 1.0]], l: [[.85, .1, 1.2], [.85, .1, 1.2]], y: -.04, lean: .2 },
+  'Handstand lopen': { a: [[2.7, 0, .08], [2.7, 0, .08]], l: [[0, .04, .05], [0, .04, .05]], y: 0, lean: 0 },
   'Springen':     { a: [[2.2, 0, .2], [2.2, 0, .2]], l: [[.6, .25, 1], [-.3, .25, .9]], y: 0, lean: 0 },
   'Sprong':       { a: [[2.2, 0, .2], [2.2, 0, .2]], l: [[.6, .25, 1], [-.3, .25, .9]], y: .4, lean: 0 }
 };
@@ -1353,8 +1353,8 @@ function applyState(a, b, k) {
       pv[7] += 0.8 * run;
 
       const crawlStride = Math.sin(crawlPhase);
-      pv[1] += (1.05 - pv[1]) * crawl;
-      pv[0] += (-0.2 - pv[0]) * crawl;
+      pv[1] += (1.4 - pv[1]) * crawl;
+      pv[0] += (-0.5 - pv[0]) * crawl;
       pv[2] += 0.25 * crawl;
       pv[5] += 0.25 * crawl;
       pv[3] += crawlStride * 0.4 * crawl;
@@ -1372,13 +1372,20 @@ function applyState(a, b, k) {
       g.position.y = baseY
         + (1 - Math.cos(walkPhase * 2)) * 0.035 * walkCycle
         + (1 - Math.cos(runPhase * 2)) * 0.09 * run
-        + jumpLift * 0.72 * jump;
+        + jumpLift * 0.72 * jump
+        + 0.18 * handstand;
 
       if (roll > 0) {
         const sameAction = actionA === 'Koprollen' && actionB === 'Koprollen';
         const rollProgress = sameAction ? (pT % 2) / 2 : k;
         const easedProgress = rollProgress * rollProgress * (3 - 2 * rollProgress);
         u.j.hip.rotation.x = easedProgress * Math.PI * 2;
+        pv[4] += 0.55 * roll;
+        pv[7] += 0.55 * roll;
+        pv[8] += 0.18 * roll;
+        pv[11] += 0.18 * roll;
+        pv[10] += 0.65 * roll;
+        pv[13] += 0.65 * roll;
         g.position.y += Math.sin(Math.PI * rollProgress) * 0.18 * roll;
       } else if (handstand > 0) {
         u.j.hip.rotation.x = Math.PI * handstand;
