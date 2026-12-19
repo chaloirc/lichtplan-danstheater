@@ -12,8 +12,9 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.toneMappingExposure = 1.12;
 stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -42,6 +43,11 @@ orbit.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 const transform = new TransformControls(camera, renderer.domElement);
 transform.setTranslationSnap(0.1);
 transform.addEventListener('dragging-changed', e => { orbit.enabled = !e.value; });
+transform.addEventListener('dragging-changed', e => {
+  if (e.value) {
+    pushUndo();
+  }
+});
 transform.addEventListener('objectChange', () => {
   if (selected && selected.userData.kind === 'lamp') {
     syncAngles();
@@ -55,6 +61,8 @@ scene.add(transform);
 // Zaallicht: standaard uit, zodat alleen de lampen werken
 const ambient = new THREE.AmbientLight(0xffffff, 0.0);
 scene.add(ambient);
+const hemisphere = new THREE.HemisphereLight(0xbfd9ff, 0x17120d, 0.38);
+scene.add(hemisphere);
 let houseOn = false;
 
 // ---------- Vloer en zaal ----------
@@ -133,6 +141,13 @@ const POSES = {
   'Armen omhoog': { a: [[2.8, 0, .1], [2.8, 0, .1]], l: [[0, .06, 0], [0, .06, 0]], y: 0, lean: 0 },
   'Uitvalspas':   { a: [[1.3, .3, .2], [1.3, .3, .2]], l: [[.9, .1, .9], [-.5, .1, .4]], y: -.17, lean: .12 },
   'Bukken':       { a: [[.2, .9, .3], [.2, .9, .3]], l: [[.7, .05, 1.2], [.7, .05, 1.2]], y: -.16, lean: .9 },
+  'Zitten':       { a: [[.3, .1, .2], [.3, .1, .2]], l: [[-1.25, 0, 1.25], [-1.25, 0, 1.25]], y: -.28, lean: .08 },
+  'Lopen':        { a: [[.12, 0, .1], [.12, 0, .1]], l: [[0, .04, 0], [0, .04, 0]], y: 0, lean: .06 },
+  'Rennen':       { a: [[.65, 0, .08], [.65, 0, .08]], l: [[.15, .04, .1], [.15, .04, .1]], y: 0, lean: .24 },
+  'Kruipen':      { a: [[.35, 0, .08], [.35, 0, .08]], l: [[.25, .04, .2], [.25, .04, .2]], y: -.2, lean: 1.05 },
+  'Koprollen':    { a: [[1.1, 0, .1], [1.1, 0, .1]], l: [[.7, .1, .5], [.7, .1, .5]], y: -.04, lean: .35 },
+  'Handstand lopen': { a: [[.2, 0, .1], [.2, 0, .1]], l: [[.35, .04, .1], [.35, .04, .1]], y: 0, lean: 0 },
+  'Springen':     { a: [[2.2, 0, .2], [2.2, 0, .2]], l: [[.6, .25, 1], [-.3, .25, .9]], y: 0, lean: 0 },
   'Sprong':       { a: [[2.2, 0, .2], [2.2, 0, .2]], l: [[.6, .25, 1], [-.3, .25, .9]], y: .4, lean: 0 }
 };
 function limb(len, r0, r1, mat) {
@@ -206,22 +221,29 @@ function applyPoseVals(g, v) {
   });
 }
 function setPose(g, name) {
-  const n = POSES[name] ? name : 'Staan';
+  const pose = name === 'Sprong' ? 'Springen' : name;
+  const n = POSES[pose] ? pose : 'Staan';
   g.userData.params.pose = n;
   applyPoseVals(g, poseVals(n));
 }
 function setCostume(g, hex) { g.userData.params.costume = hex; g.userData.cloth.color.set(hex); }
 function dancerProps(u) {
-  return `<div class="row"><label>Houding</label><select id="pPose">${Object.keys(POSES).map(n => `<option ${n === u.params.pose ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+  return `<div class="row"><label>Actie voor cue</label><select id="pPose">${Object.keys(POSES).filter(n => n !== 'Sprong').map(n => `<option ${n === u.params.pose ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="row"><label>Kostuumkleur</label><input type="color" id="pCost" value="${u.params.costume}"></div>`;
 }
 
 function simpleItem(geo, color, y, kind, label, extra = {}) {
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
+  const mat = new THREE.MeshPhysicalMaterial({
+    color, roughness: kind === 'screen' ? 0.82 : 0.38,
+    metalness: kind === 'cylinder' ? 0.24 : 0.04,
+    clearcoat: kind === 'platform' ? 0.25 : 0.08,
+    clearcoatRoughness: 0.28,
+    ...extra
+  });
   const m = new THREE.Mesh(geo, mat);
   m.position.y = y; m.castShadow = true; m.receiveShadow = true;
   const g = new THREE.Group(); g.add(m);
-  g.userData = { kind, label };
+  g.userData = { kind, label, mesh: m, params: { color: '#' + new THREE.Color(color).getHexString() } };
   return g;
 }
 const makeBox = () => simpleItem(new THREE.BoxGeometry(1, 1, 1), 0x8a8f9c, 0.5, 'box', 'Kubus');
@@ -348,6 +370,68 @@ function notify(msg) {
   b.textContent = msg;
 }
 
+// ---------- Ongedaan maken ----------
+let undoHistory = [];
+let redoHistory = [];
+let historyReady = false;
+let restoringHistory = false;
+
+function pushUndo() {
+  if (!historyReady || restoringHistory) return;
+  const state = { scene: serialize(false), music: musicData };
+  const latest = undoHistory[undoHistory.length - 1];
+  if (latest?.scene === state.scene && latest.music === state.music) return;
+  undoHistory.push(state);
+  if (undoHistory.length > 50) undoHistory.shift();
+  redoHistory = [];
+  updateUndoButton();
+}
+
+function updateUndoButton() {
+  document.getElementById('btnUndo').disabled = undoHistory.length === 0;
+  document.getElementById('btnRedo').disabled = redoHistory.length === 0;
+}
+
+function restoreHistoryState(state) {
+  restoringHistory = true;
+  try {
+    const data = JSON.parse(state.scene);
+    data.music = state.music;
+    loadData(data);
+    return true;
+  } catch (err) {
+    notify('De vorige versie kon niet worden hersteld: ' + err.message);
+    return false;
+  } finally {
+    restoringHistory = false;
+  }
+}
+
+function undoLast() {
+  if (!undoHistory.length) return;
+  const previous = undoHistory[undoHistory.length - 1];
+  const current = { scene: serialize(false), music: musicData };
+  if (!restoreHistoryState(previous)) return;
+  undoHistory.pop();
+  redoHistory.push(current);
+  if (redoHistory.length > 50) redoHistory.shift();
+  updateUndoButton();
+}
+
+function redoLast() {
+  if (!redoHistory.length) return;
+  const next = redoHistory[redoHistory.length - 1];
+  const current = { scene: serialize(false), music: musicData };
+  if (!restoreHistoryState(next)) return;
+  redoHistory.pop();
+  undoHistory.push(current);
+  if (undoHistory.length > 50) undoHistory.shift();
+  updateUndoButton();
+}
+
+document.getElementById('btnUndo').onclick = undoLast;
+document.getElementById('btnRedo').onclick = redoLast;
+
 // ---------- Toevoegen, selecteren, verwijderen ----------
 function addItem(kind, pos) {
   let g;
@@ -390,6 +474,12 @@ function select(g) {
   selected = g;
   if (g) transform.attach(g); else transform.detach();
   document.body.classList.toggle('sel', !!g);
+  document.body.classList.toggle('props-open', !!g);
+  document.getElementById('btnPropsToggle').setAttribute('aria-expanded', String(!!g));
+  if (g) {
+    document.body.classList.remove('tools-open');
+    document.getElementById('btnToolsToggle').setAttribute('aria-expanded', 'false');
+  }
   renderProps();
 }
 
@@ -401,6 +491,7 @@ function disposeItem(g) {
 
 function removeSelected() {
   if (!selected) return;
+  pushUndo();
   const g = selected;
   select(null);
   disposeItem(g);
@@ -409,6 +500,7 @@ function removeSelected() {
 
 function duplicateSelected() {
   if (!selected) return;
+  pushUndo();
   const u = selected.userData;
   const key = u.kind === 'lamp' ? u.lampType : u.kind;
   const p = selected.position.clone().add(new THREE.Vector3(0.8, 0, 0.8));
@@ -422,15 +514,45 @@ function duplicateSelected() {
     Object.assign(copy.userData.params, u.params);
     copy.userData.spot.target.position.copy(u.spot.target.position);
     applyLamp(copy);
+  } else if (u.params?.color) {
+    setObjectColor(copy, u.params.color);
   }
 }
 
 // ---------- Eigenschappen ----------
-const SWATCHES = [
-  ['Warm wit', '#ffe2b8'], ['Neutraal wit', '#ffffff'], ['Koud wit', '#cfe3ff'],
-  ['Amber', '#ff9a3c'], ['Rood', '#ff2d3d'], ['Magenta', '#ff3fb4'],
-  ['Blauw', '#2d5bff'], ['Cyaan', '#27d9ff'], ['Groen', '#2dff7a'], ['Lavendel', '#9b7bff']
+const GEL_FILTERS = [
+  ['Lee', '002', 'Rose Pink', '#f3a0bd'], ['Lee', '003', 'Lavender Blue', '#aaa0e8'],
+  ['Lee', '007', 'Pale Yellow', '#fff2a8'], ['Lee', '009', 'Pale Amber Gold', '#ffd66f'],
+  ['Lee', '010', 'Medium Yellow', '#ffe65a'], ['Lee', '013', 'Straw Tint', '#f4df9a'],
+  ['Lee', '015', 'Deep Straw', '#ffbd42'], ['Lee', '019', 'Fire', '#ff7a32'],
+  ['Lee', '020', 'Medium Amber', '#ffad1f'], ['Lee', '024', 'Scarlet', '#ff3b35'],
+  ['Lee', '026', 'Bright Red', '#ff1f38'], ['Lee', '029', 'Plasa Red', '#ed2354'],
+  ['Lee', '046', 'Dark Magenta', '#d31466'], ['Lee', '047', 'Light Rose', '#ff6eb5'],
+  ['Lee', '049', 'Medium Purple', '#933ac7'], ['Lee', '052', 'Light Lavender', '#c6b1ef'],
+  ['Lee', '058', 'Lavender', '#9d82ed'], ['Lee', '061', 'Mist Blue', '#63aee8'],
+  ['Lee', '079', 'Azure Blue', '#1e75d7'], ['Lee', '119', 'Dark Blue', '#27499f'],
+  ['Lee', '132', 'Medium Blue', '#1e73be'], ['Lee', '139', 'Primary Green', '#20a95a'],
+  ['Lee', '147', 'Apricot', '#ffa05a'], ['Lee', '164', 'Flame Red', '#ed2d22'],
+  ['Lee', '181', 'Congo Blue', '#28248f'], ['Lee', '201', 'Full C.T. Blue', '#82b9ff'],
+  ['Lee', '202', 'Half C.T. Blue', '#9dccff'], ['Lee', '204', 'Full C.T. Orange', '#ffc173'],
+  ['Lee', '205', 'Half C.T. Orange', '#ffd19a'], ['Lee', '269', 'Cobalt Blue', '#3e56a9'],
+  ['Lee', '700', 'Perfect Lavender', '#c0a9ea'], ['Lee', '797', 'Deep Purple', '#4b2a8d'],
+  ['Lee', '798', 'Chrysalis Pink', '#f78ed1'], ['Lee', '900', 'Clear', '#ffffff'],
+  ['Rosco', '01', 'Light Bastard Amber', '#fff1bd'], ['Rosco', '02', 'Bastard Amber', '#ffe0a3'],
+  ['Rosco', '04', 'Medium Bastard Amber', '#ffd18f'], ['Rosco', '09', 'Pale Amber Gold', '#ffd46a'],
+  ['Rosco', '10', 'Medium Yellow', '#ffe45b'], ['Rosco', '12', 'Straw', '#ead58a'],
+  ['Rosco', '19', 'Fire', '#ff7838'], ['Rosco', '20', 'Medium Amber', '#ffa51f'],
+  ['Rosco', '24', 'Scarlet', '#f52f31'], ['Rosco', '26', 'Light Red', '#f44a58'],
+  ['Rosco', '32', 'Medium Salmon', '#ff7e73'], ['Rosco', '46', 'Magenta', '#d42a78'],
+  ['Rosco', '47', 'Light Rose', '#ff73ad'], ['Rosco', '52', 'Light Lavender', '#c4b2ef'],
+  ['Rosco', '56', 'Gypsy Lavender', '#9475df'], ['Rosco', '58', 'Lavender', '#a68ae8'],
+  ['Rosco', '68', 'Sky Blue', '#63b7e8'], ['Rosco', '69', 'Brilliant Blue', '#1f6eca'],
+  ['Rosco', '71', 'Sea Blue', '#2879a9'], ['Rosco', '75', 'Night Blue', '#303c99'],
+  ['Rosco', '79', 'Bright Blue', '#266dd1'], ['Rosco', '80', 'Primary Blue', '#355fd3'],
+  ['Rosco', '89', 'Moss Green', '#79a34a'], ['Rosco', '91', 'Primary Green', '#28a85c'],
+  ['Rosco', '93', 'Deep Purple', '#672b91'], ['Rosco', '96', 'Lime', '#b4d85a']
 ];
+const SWATCHES = GEL_FILTERS.slice(0, 18).map(f => [f[2], f[3]]);
 
 function applyLamp(g) {
   const u = g.userData, p = u.params;
@@ -440,6 +562,11 @@ function applyLamp(g) {
   u.spot.color.set(p.color);
   u.lens.material.color.set(p.color).multiplyScalar(p.on ? Math.max(p.intensity / 100, 0.08) : 0.08);
   updateCone(g);
+}
+
+function setObjectColor(g, hex) {
+  g.userData.params.color = hex;
+  if (g.userData.mesh?.material) g.userData.mesh.material.color.set(hex);
 }
 
 function renderProps() {
@@ -454,16 +581,22 @@ function renderProps() {
   let html = `<div class="row"><strong>${u.label}</strong></div>`;
   if (u.kind === 'lamp') {
     const p = u.params;
+    const gelOptions = GEL_FILTERS.map(f =>
+      `<option value="${f[3]}" data-filter="${f[0]} ${f[1]}">${f[0]} ${f[1]} - ${f[2]}</option>`
+    ).join('');
     html += `
       <div class="row"><label>Aan <input type="checkbox" id="pOn" ${p.on ? 'checked' : ''}></label></div>
       <div class="row"><label>Sterkte <span id="vInt">${p.intensity}%</span></label>
         <input type="range" id="pInt" min="0" max="100" step="1" value="${p.intensity}"></div>
+      <div class="row"><label>Kleur</label>
+        <input type="color" id="pCol" value="${p.color}" title="Volledig kleurwiel"></div>
+      <details class="advanced-settings"><summary>Meer instellingen</summary>
       <div class="row"><label>Bundelhoek <span id="vAng">${p.angle}°</span></label>
         <input type="range" id="pAng" min="5" max="75" step="1" value="${p.angle}"></div>
       <div class="row"><label>Zachtheid rand <span id="vPen">${Math.round(p.penumbra * 100)}%</span></label>
         <input type="range" id="pPen" min="0" max="1" step="0.01" value="${p.penumbra}"></div>
-      <div class="row"><label>Kleur</label>
-        <input type="color" id="pCol" value="${p.color}">
+      <div class="row"><label>Officieel filter <span id="vFilter">Lee/Rosco</span></label>
+        <select id="pFilter"><option value="">Kies Lee of Rosco filter</option>${gelOptions}</select>
         <div class="swatches">${SWATCHES.map(s => `<div class="swatch" title="${s[0]}" data-c="${s[1]}" style="background:${s[1]}"></div>`).join('')}</div></div>
       <div class="row"><label>Draaien links/rechts <span id="vPan">${Math.round(R2D(selected.rotation.y))}°</span></label>
         <input type="range" id="pPan" min="-180" max="180" step="1" value="${Math.round(R2D(selected.rotation.y))}"></div>
@@ -471,15 +604,21 @@ function renderProps() {
         <input type="range" id="pTilt" min="-30" max="90" step="1" value="${Math.round(R2D(selected.rotation.x))}"></div>
       <div class="row"><label>Hoogte <span id="vH">${selected.position.y.toFixed(1)} m</span></label>
         <input type="range" id="pH" min="0.1" max="7" step="0.1" value="${selected.position.y}"></div>
-      <div class="row"><button id="btnAim">Richt op midden van de vloer</button></div>`;
+      <div class="row"><button id="btnAim">Richt op midden van de vloer</button></div>
+      </details>`;
   } else {
     const deg = Math.round(THREE.MathUtils.radToDeg(selected.rotation.y));
     if (u.kind === 'dancer') html += dancerProps(u);
+    else if (u.params?.color) html += `
+      <div class="row"><label>Objectkleur</label>
+        <input type="color" id="pObjectCol" value="${u.params.color}" title="Officiële kleurwiel"></div>`;
+    html += '<details class="advanced-settings"><summary>Meer instellingen</summary>';
     html += `
       <div class="row"><label>Draaiing <span id="vRot">${deg}°</span></label>
         <input type="range" id="pRot" min="-180" max="180" step="5" value="${deg}"></div>
       <div class="row"><label>Schaal <span id="vSc">${selected.scale.x.toFixed(1)}x</span></label>
-        <input type="range" id="pSc" min="0.5" max="3" step="0.1" value="${selected.scale.x}"></div>`;
+        <input type="range" id="pSc" min="0.5" max="3" step="0.1" value="${selected.scale.x}"></div>
+      </details>`;
   }
   body.innerHTML = html;
   bindProps();
@@ -495,24 +634,50 @@ function syncAngles() {
 function bindProps() {
   const u = selected.userData;
   const $ = id => document.getElementById(id);
+  const recordPropertyEdit = id => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('pointerdown', pushUndo);
+    el.addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
+  };
   if (u.kind === 'lamp') {
     const p = u.params;
-    $('pOn').onchange = e => { p.on = e.target.checked; applyLamp(selected); };
+    ['pInt', 'pAng', 'pPen', 'pCol', 'pFilter', 'pH', 'pPan', 'pTilt'].forEach(recordPropertyEdit);
+    $('pOn').onchange = e => { pushUndo(); p.on = e.target.checked; applyLamp(selected); };
     $('pInt').oninput = e => { p.intensity = +e.target.value; $('vInt').textContent = p.intensity + '%'; applyLamp(selected); };
     $('pAng').oninput = e => { p.angle = +e.target.value; $('vAng').textContent = p.angle + '°'; applyLamp(selected); };
     $('pPen').oninput = e => { p.penumbra = +e.target.value; $('vPen').textContent = Math.round(p.penumbra * 100) + '%'; applyLamp(selected); };
-    $('pCol').oninput = e => { p.color = e.target.value; applyLamp(selected); };
-    document.querySelectorAll('.swatch').forEach(s => s.onclick = () => { p.color = s.dataset.c; $('pCol').value = p.color; applyLamp(selected); });
+    $('pCol').oninput = e => { p.color = e.target.value; $('vFilter').textContent = 'Eigen kleurenwiel'; applyLamp(selected); };
+    $('pFilter').onchange = e => {
+      pushUndo();
+      const option = e.target.selectedOptions[0];
+      p.color = e.target.value;
+      $('pCol').value = p.color;
+      $('vFilter').textContent = option?.dataset.filter || 'Eigen kleurenwiel';
+      applyLamp(selected);
+    };
+    document.querySelectorAll('.swatch').forEach(s => s.onclick = () => {
+      pushUndo(); p.color = s.dataset.c; $('pCol').value = p.color;
+      $('vFilter').textContent = 'Snelsuggestie';
+      applyLamp(selected);
+    });
     $('pH').oninput = e => { selected.position.y = +e.target.value; $('vH').textContent = (+e.target.value).toFixed(1) + ' m'; };
     $('pPan').oninput = e => { selected.rotation.z = 0; selected.rotation.y = D2R(+e.target.value); $('vPan').textContent = e.target.value + '°'; };
     $('pTilt').oninput = e => { selected.rotation.z = 0; selected.rotation.x = D2R(+e.target.value); $('vTilt').textContent = e.target.value + '°'; };
-    $('btnAim').onclick = () => { aimLamp(selected, new THREE.Vector3(0, 0.9, 0)); applyLamp(selected); syncAngles(); };
+    $('btnAim').onclick = () => { pushUndo(); aimLamp(selected, new THREE.Vector3(0, 0.9, 0)); applyLamp(selected); syncAngles(); };
     void 0; const _unused = () => { aimLamp(selected, new THREE.Vector3(0, 0.9, 0)); applyLamp(selected); };
   } else {
     if (u.kind === 'dancer') {
-      $('pPose').onchange = e => setPose(selected, e.target.value);
+      recordPropertyEdit('pPose');
+      recordPropertyEdit('pCost');
+      $('pPose').onchange = e => { pushUndo(); setPose(selected, e.target.value); };
       $('pCost').oninput = e => setCostume(selected, e.target.value);
+    } else if (u.params?.color) {
+      recordPropertyEdit('pObjectCol');
+      $('pObjectCol').oninput = e => setObjectColor(selected, e.target.value);
     }
+    recordPropertyEdit('pRot');
+    recordPropertyEdit('pSc');
     $('pRot').oninput = e => { selected.rotation.y = THREE.MathUtils.degToRad(+e.target.value); $('vRot').textContent = e.target.value + '°'; };
     $('pSc').oninput = e => { selected.scale.setScalar(+e.target.value); $('vSc').textContent = (+e.target.value).toFixed(1) + 'x'; };
   }
@@ -537,12 +702,22 @@ renderer.domElement.addEventListener('pointerup', e => {
 });
 
 // ---------- Knoppen ----------
-document.querySelectorAll('.add').forEach(b => b.onclick = () => addItem(b.dataset.add));
+document.querySelectorAll('.add').forEach(b => b.onclick = () => { pushUndo(); addItem(b.dataset.add); });
 document.getElementById('btnDelete').onclick = removeSelected;
 document.getElementById('btnDuplicate').onclick = duplicateSelected;
 
 window.addEventListener('keydown', e => {
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) redoLast(); else undoLast();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+    e.preventDefault();
+    redoLast();
+    return;
+  }
   if (e.key === 'Delete' || e.key === 'Backspace') removeSelected();
   if (e.key === 'r' || e.key === 'R') transform.setMode(transform.mode === 'translate' ? 'rotate' : 'translate');
   if (e.key === 'Escape') select(null);
@@ -563,7 +738,57 @@ document.getElementById('viewFree').onclick = () => setView('free');
 document.getElementById('viewTop').onclick = () => setView('top');
 document.getElementById('viewAudience').onclick = () => setView('aud');
 
+const fullscreenButton = document.getElementById('btnFullscreen');
+fullscreenButton.onclick = async () => {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+    else await document.exitFullscreen();
+  } catch (err) {
+    notify('Volledig scherm wordt door deze browser niet ondersteund.');
+  }
+};
+document.addEventListener('fullscreenchange', () => {
+  fullscreenButton.textContent = document.fullscreenElement ? 'Sluit volledig scherm' : 'Volledig scherm';
+  fullscreenButton.classList.toggle('active', !!document.fullscreenElement);
+});
+
+document.querySelectorAll('.panel').forEach(panel => {
+  const handle = panel.querySelector('h3');
+  let drag = null;
+  handle.addEventListener('pointerdown', e => {
+    if (matchMedia('(max-width: 700px)').matches) return;
+    const rect = panel.getBoundingClientRect();
+    panel.style.left = rect.left + 'px';
+    panel.style.top = rect.top + 'px';
+    panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
+    panel.style.width = rect.width + 'px';
+    drag = { dx: e.clientX - rect.left, dy: e.clientY - rect.top };
+    handle.setPointerCapture(e.pointerId);
+  });
+  handle.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const rect = panel.getBoundingClientRect();
+    const left = Math.max(0, Math.min(innerWidth - rect.width, e.clientX - drag.dx));
+    const top = Math.max(56, Math.min(innerHeight - rect.height, e.clientY - drag.dy));
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+  });
+  handle.addEventListener('pointerup', () => { drag = null; });
+  handle.addEventListener('pointercancel', () => { drag = null; });
+});
+
+document.getElementById('btnToolsToggle').onclick = e => {
+  const open = document.body.classList.toggle('tools-open');
+  e.currentTarget.setAttribute('aria-expanded', String(open));
+};
+document.getElementById('btnPropsToggle').onclick = e => {
+  const open = document.body.classList.toggle('props-open');
+  e.currentTarget.setAttribute('aria-expanded', String(open));
+};
+
 document.getElementById('btnHouse').onclick = e => {
+  pushUndo();
   houseOn = !houseOn;
   ambient.intensity = houseOn ? 0.9 : 0;
   scene.background.set(houseOn ? 0x1a1d26 : 0x030407);
@@ -574,17 +799,23 @@ document.getElementById('floorSize').onchange = e => {
   const [w, d] = e.target.value.split('x').map(Number);
   floorW = w; floorD = d; buildRoom(); setView('free');
 };
+document.getElementById('floorSize').addEventListener('pointerdown', pushUndo);
+document.getElementById('floorSize').addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
 document.getElementById('floorColor').oninput = e => {
   floorColor = e.target.value;
   floorMaterial.color.set(floorColor);
 };
+document.getElementById('floorColor').addEventListener('pointerdown', pushUndo);
+document.getElementById('floorColor').addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
 
 // ---------- Opslaan en laden ----------
-function serialize() {
-  return JSON.stringify({
+function serialize(includeMusic = true) {
+  const data = {
     floor: document.getElementById('floorSize').value,
     floorColor,
-    music: musicData,
+    haze: +document.getElementById('hazeSlider').value / 100,
+    houseOn,
+    ...(includeMusic ? { music: musicData } : {}),
     cues,
     items: items.map(g => ({
       id: g.userData.id,
@@ -595,7 +826,8 @@ function serialize() {
       params: g.userData.params || null,
       dist: g.userData.spot ? g.userData.spot.target.position.z : null
     }))
-  });
+  };
+  return JSON.stringify(data);
 }
 
 document.getElementById('btnSave').onclick = () => {
@@ -621,6 +853,14 @@ function loadData(data) {
   const legacyIntensity = !data.floorColor;
   floorColor = data.floorColor || '#090a0d';
   document.getElementById('floorColor').value = floorColor;
+  document.getElementById('hazeSlider').value = (data.haze ?? 0.25) * 100;
+  setAtmos();
+  if (typeof data.houseOn === 'boolean') {
+    houseOn = data.houseOn;
+    ambient.intensity = houseOn ? 0.9 : 0;
+    scene.background.set(houseOn ? 0x1a1d26 : 0x030407);
+    document.getElementById('btnHouse').classList.toggle('active', houseOn);
+  }
   if (data.floor) {
     document.getElementById('floorSize').value = data.floor;
     const [w, d] = data.floor.split('x').map(Number);
@@ -646,6 +886,8 @@ function loadData(data) {
       applyLamp(g);
     } else if (g.userData.kind === 'dancer' && s.params) {
       setPose(g, s.params.pose); setCostume(g, s.params.costume || '#222633');
+    } else if (g.userData.params && s.params?.color) {
+      setObjectColor(g, s.params.color);
     }
   });
   setMusic(data.music || null);
@@ -661,10 +903,11 @@ function loadData(data) {
       return state;
     })
   }));
-  cueSel = -1; renderCues();
+  cueSel = -1; pT = 0; renderCues();
 }
 
 document.getElementById('btnLoad').onclick = () => {
+  pushUndo();
   let raw = null;
   try { raw = localStorage.getItem('lichtplan'); } catch (err) { /* geen toegang */ }
   if (!raw) { notify('Geen opgeslagen lichtplan gevonden in deze browser.'); return; }
@@ -709,6 +952,7 @@ document.getElementById('musicFile').onchange = e => {
       notify('Het audiobestand kon niet worden ingelezen.');
       return;
     }
+    pushUndo();
     setMusic({ name: file.name, type: file.type, data: reader.result });
     e.target.value = '';
   };
@@ -735,6 +979,7 @@ document.getElementById('planFile').onchange = e => {
       e.target.value = '';
       return;
     }
+    pushUndo();
     loadData(data);
     e.target.value = '';
   };
@@ -750,6 +995,8 @@ function setAtmos() {
   bloom.strength = 0.3 + h * 0.4;
 }
 document.getElementById('hazeSlider').oninput = setAtmos;
+document.getElementById('hazeSlider').addEventListener('pointerdown', pushUndo);
+document.getElementById('hazeSlider').addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
 setAtmos();
 
 // ---------- Prompt: typ wat je wilt zien ----------
@@ -762,6 +1009,7 @@ const longest = (obj, seg) => Object.keys(obj).sort((x, y) => y.length - x.lengt
 
 function runPrompt(text) {
   const t = text.trim();
+  pushUndo();
   if (t.startsWith('{')) { loadData(JSON.parse(t)); return 'Scène geladen.'; }
   const out = [];
   t.toLowerCase().split(/[,;.\n]+/).forEach(seg => {
@@ -823,15 +1071,54 @@ document.getElementById('btnAiCopy').onclick = () => {
   const txt = `Maak een lichtplan voor danstheater als JSON, alleen de JSON, zonder uitleg. Formaat:
 {"floor":"12x10","floorColor":"#090a0d","items":[{"key":"dancer","pos":[x,0,z],"rot":[0,0,0],"scale":1,"params":{"pose":"Staan","costume":"#222633"}},
 {"key":"profile","pos":[x,hoogte,z],"rot":[kantel,draai,0],"scale":1,"dist":6,"params":{"intensity":100,"angle":19,"penumbra":0.1,"color":"#ffffff","on":true}}]}
-Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight. Poses: Staan, Armen wijd, Armen omhoog, Uitvalspas, Bukken, Sprong. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
+Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight. Danser-acties voor cues: Staan, Lopen, Rennen, Springen, Kruipen, Koprollen, Handstand lopen, Zitten, Armen wijd, Armen omhoog, Uitvalspas, Bukken. Plaats dansers op verschillende plekken in opeenvolgende cues om hun verplaatsing en actie af te spelen. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
   navigator.clipboard.writeText(txt).then(() => { promptMsg.textContent = 'Instructie gekopieerd. Plak hem in een AI-chat en plak de JSON daarna hier.'; setTimeout(() => { promptMsg.textContent = ''; }, 6000); });
 };
 
 // ---------- Cues: licht en beweging in de tijd ----------
 // Zet een beeld klaar, voeg het toe als cue, verander iets, voeg de volgende toe. Speel af en alles glijdt van cue naar cue.
-let cues = [], cueSel = -1, playing = false, loopOn = false, pT = 0;
+let cues = [], cueSel = -1, playing = false, paused = false, loopOn = false, pT = 0;
 const clock = new THREE.Clock();
 const $c = id => document.getElementById(id);
+
+function cueDuration(index) { return Math.max(0.5, +cues[index]?.dur || 3); }
+function totalCueDuration() {
+  return cues.slice(1).reduce((total, cue, index) => total + cueDuration(index + 1), 0);
+}
+function cueTimeAtIndex(index) {
+  let time = 0;
+  for (let i = 1; i <= index && i < cues.length; i++) time += cueDuration(i);
+  return time;
+}
+function syncMusicToTimeline() {
+  const total = totalCueDuration();
+  if (!musicData || !Number.isFinite(musicPlayer.duration) || musicPlayer.duration <= 0 || total <= 0) return;
+  musicPlayer.currentTime = Math.min(musicPlayer.duration, (pT / total) * musicPlayer.duration);
+}
+function formatTime(seconds) {
+  const wholeSeconds = Math.floor(seconds);
+  const mins = Math.floor(wholeSeconds / 60);
+  return `${mins}:${String(wholeSeconds - mins * 60).padStart(2, '0')}`;
+}
+function updateCueControls() {
+  const total = totalCueDuration();
+  const seek = $c('cueSeek');
+  seek.max = total;
+  seek.value = Math.min(pT, total);
+  seek.disabled = cues.length < 2;
+  $c('cueTime').textContent = `${formatTime(Math.min(pT, total))} / ${formatTime(total)}`;
+  $c('cuePlay').disabled = cues.length < 2 || playing;
+  $c('cuePause').disabled = !playing;
+  $c('cueStop').disabled = (!playing && !paused && pT === 0) || cues.length === 0;
+  $c('cuePlay').classList.toggle('active', playing);
+  $c('cuePause').classList.toggle('active', paused);
+  $c('cueLoop').classList.toggle('active', loopOn);
+}
+function updateCueSelection() {
+  $c('cueList').querySelectorAll('.cue').forEach((button, index) => {
+    button.classList.toggle('active', index === cueSel);
+  });
+}
 
 function snap() {
   return {
@@ -839,7 +1126,7 @@ function snap() {
     it: items.map(g => {
       const u = g.userData, o = { id: u.id, pos: g.position.toArray(), rot: [g.rotation.x, g.rotation.y, g.rotation.z] };
       if (u.kind === 'lamp') Object.assign(o, { int: u.params.on ? u.params.intensity : 0, ang: u.params.angle, pen: u.params.penumbra, col: u.params.color, dist: u.spot.target.position.z });
-      if (u.kind === 'dancer') Object.assign(o, { pv: u.pv.slice(), cos: u.params.costume });
+      if (u.kind === 'dancer') Object.assign(o, { pv: u.pv.slice(), cos: u.params.costume, action: u.params.pose });
       return o;
     })
   };
@@ -851,9 +1138,97 @@ function applyState(a, b, k) {
   a.it.forEach(o => {
     const g = items.find(x => x.userData.id === o.id); if (!g) return;
     const p = b.it.find(x => x.id === o.id) || o, u = g.userData;
-    g.position.set(L(o.pos[0], p.pos[0]), L(o.pos[1], p.pos[1]), L(o.pos[2], p.pos[2]));
+    const baseY = L(o.pos[1], p.pos[1]);
+    g.position.set(L(o.pos[0], p.pos[0]), baseY, L(o.pos[2], p.pos[2]));
     g.rotation.set(L(o.rot[0], p.rot[0]), L(o.rot[1], p.rot[1]), L(o.rot[2], p.rot[2]));
-    if (u.kind === 'dancer') applyPoseVals(g, o.pv.map((x, i) => L(x, (p.pv || o.pv)[i])));
+    if (u.kind === 'dancer') {
+      const actionA = o.action || 'Staan', actionB = p.action || actionA;
+      u.params.pose = k < 0.5 ? actionA : actionB;
+      const pv = o.pv.map((x, i) => L(x, (p.pv || o.pv)[i]));
+      const actionWeight = action => actionA === actionB
+        ? (actionA === action ? 1 : 0)
+        : (actionA === action ? 1 - k : 0) + (actionB === action ? k : 0);
+      const walk = actionWeight('Lopen');
+      const run = actionWeight('Rennen');
+      const jump = actionWeight('Springen') + actionWeight('Sprong');
+      const crawl = actionWeight('Kruipen');
+      const roll = actionWeight('Koprollen');
+      const handstand = actionWeight('Handstand lopen');
+      const dx = p.pos[0] - o.pos[0], dz = p.pos[2] - o.pos[2];
+      const autoWalk = Math.hypot(dx, dz) > 0.02
+        ? (1 - Math.max(run, jump, crawl, roll, handstand)) * Math.min(1, k * 8, (1 - k) * 8)
+        : 0;
+      const walkCycle = Math.max(walk, autoWalk);
+      const walkPhase = pT * Math.PI * 3.2;
+      const runPhase = pT * Math.PI * 5.4;
+      const crawlPhase = pT * Math.PI * 2.4;
+      const jumpPhase = pT * Math.PI * 2.2;
+      const walkStride = Math.sin(walkPhase), walkOpposite = -walkStride;
+      const runStride = Math.sin(runPhase), runOpposite = -runStride;
+
+      pv[8] += walkStride * 0.48 * walkCycle;
+      pv[11] += walkOpposite * 0.48 * walkCycle;
+      pv[10] += Math.max(0, walkOpposite) * 0.42 * walkCycle;
+      pv[13] += Math.max(0, walkStride) * 0.42 * walkCycle;
+      pv[3] -= walkStride * 0.38 * walkCycle;
+      pv[6] -= walkOpposite * 0.38 * walkCycle;
+
+      pv[8] += runStride * 0.82 * run;
+      pv[11] += runOpposite * 0.82 * run;
+      pv[10] += Math.max(0, runOpposite) * 0.9 * run;
+      pv[13] += Math.max(0, runStride) * 0.9 * run;
+      pv[3] -= runStride * 0.72 * run;
+      pv[6] -= runOpposite * 0.72 * run;
+      pv[4] += 0.8 * run;
+      pv[7] += 0.8 * run;
+
+      const crawlStride = Math.sin(crawlPhase);
+      pv[1] += (1.05 - pv[1]) * crawl;
+      pv[0] += (-0.2 - pv[0]) * crawl;
+      pv[2] += 0.25 * crawl;
+      pv[5] += 0.25 * crawl;
+      pv[3] += crawlStride * 0.4 * crawl;
+      pv[6] -= crawlStride * 0.4 * crawl;
+      pv[8] += crawlStride * 0.35 * crawl;
+      pv[11] -= crawlStride * 0.35 * crawl;
+      pv[10] += Math.max(0, -crawlStride) * 0.45 * crawl;
+      pv[13] += Math.max(0, crawlStride) * 0.45 * crawl;
+
+      const jumpLift = Math.max(0, Math.sin(jumpPhase));
+      pv[2] += jumpLift * 0.75 * jump;
+      pv[5] += jumpLift * 0.75 * jump;
+      pv[10] += jumpLift * 0.3 * jump;
+      pv[13] += jumpLift * 0.3 * jump;
+      g.position.y = baseY
+        + (1 - Math.cos(walkPhase * 2)) * 0.035 * walkCycle
+        + (1 - Math.cos(runPhase * 2)) * 0.09 * run
+        + jumpLift * 0.72 * jump;
+
+      if (roll > 0) {
+        const sameAction = actionA === 'Koprollen' && actionB === 'Koprollen';
+        const rollProgress = sameAction ? (pT % 2) / 2 : k;
+        const easedProgress = rollProgress * rollProgress * (3 - 2 * rollProgress);
+        u.j.hip.rotation.x = easedProgress * Math.PI * 2;
+        g.position.y += Math.sin(Math.PI * rollProgress) * 0.18 * roll;
+      } else if (handstand > 0) {
+        u.j.hip.rotation.x = Math.PI * handstand;
+        const handPhase = pT * Math.PI * 3.2;
+        pv[3] += Math.sin(handPhase) * 0.42 * handstand;
+        pv[6] -= Math.sin(handPhase) * 0.42 * handstand;
+        pv[8] += Math.sin(handPhase + Math.PI) * 0.4 * handstand;
+        pv[11] -= Math.sin(handPhase) * 0.4 * handstand;
+      } else {
+        u.j.hip.rotation.x = 0;
+      }
+
+      const movementWeight = Math.max(walkCycle, run, jump, crawl, roll, handstand);
+      if (movementWeight > 0 && Math.hypot(dx, dz) > 0.02) {
+        const heading = Math.atan2(dx, dz);
+        const headingDiff = Math.atan2(Math.sin(heading - g.rotation.y), Math.cos(heading - g.rotation.y));
+        g.rotation.y += headingDiff * movementWeight;
+      }
+      applyPoseVals(g, pv);
+    }
     if (u.kind === 'lamp') {
       const q = u.params;
       q.on = true; q.intensity = L(o.int, p.int); q.angle = L(o.ang, p.ang); q.penumbra = L(o.pen, p.pen);
@@ -867,51 +1242,164 @@ function applyState(a, b, k) {
 function renderCues() {
   $c('cueList').innerHTML = cues.map((c, i) => `<button class="cue ${i === cueSel ? 'active' : ''}" data-i="${i}">${i + 1}</button>`).join('');
   $c('cueList').querySelectorAll('.cue').forEach(b => b.onclick = () => {
-    stopPlay(); cueSel = +b.dataset.i; $c('cueDur').value = cues[cueSel].dur;
-    applyState(cues[cueSel], cues[cueSel], 0); renderCues();
+    stopPlay();
+    cueSel = +b.dataset.i;
+    pT = cueTimeAtIndex(cueSel);
+    $c('cueDur').value = cues[cueSel + 1]?.dur ?? cues[cueSel].dur;
+    applyState(cues[cueSel], cues[cueSel], 0);
+    syncMusicToTimeline();
+    updateCueSelection();
+    updateCueControls();
   });
+  updateCueControls();
 }
 
 function stopPlay() {
   playing = false;
+  paused = false;
   musicPlayer.pause();
-  $c('cuePlay').textContent = 'Speel';
-  $c('cuePlay').classList.remove('active');
+  updateCueControls();
 }
 function say(m) { promptMsg.textContent = m; setTimeout(() => { promptMsg.textContent = ''; }, 4000); }
 
-$c('cueAdd').onclick = () => { stopPlay(); cues.push(snap()); cueSel = cues.length - 1; renderCues(); };
-$c('cueSet').onclick = () => { if (cueSel >= 0) { cues[cueSel] = snap(); say('Cue ' + (cueSel + 1) + ' bijgewerkt.'); } };
-$c('cueDel').onclick = () => { if (cueSel >= 0) { cues.splice(cueSel, 1); cueSel = cues.length - 1; renderCues(); } };
-$c('cueDur').onchange = () => { if (cueSel >= 0) cues[cueSel].dur = Math.max(0.5, +$c('cueDur').value || 3); };
+$c('cueAdd').onclick = () => {
+  pushUndo();
+  stopPlay();
+  cues.push(snap());
+  cueSel = cues.length - 1;
+  pT = cueTimeAtIndex(cueSel);
+  renderCues();
+};
+$c('cueSet').onclick = () => {
+  if (cueSel >= 0) {
+    pushUndo();
+    stopPlay();
+    cues[cueSel] = snap();
+    renderCues();
+    say('Cue ' + (cueSel + 1) + ' bijgewerkt.');
+  }
+};
+$c('cueDel').onclick = () => {
+  if (cueSel >= 0) {
+    pushUndo();
+    stopPlay();
+    cues.splice(cueSel, 1);
+    cueSel = cues.length - 1;
+    pT = cueTimeAtIndex(Math.max(cueSel, 0));
+    renderCues();
+  }
+};
+$c('cueDur').addEventListener('pointerdown', pushUndo);
+$c('cueDur').addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
+$c('cueDur').onchange = () => {
+  if (cueSel >= 0) {
+    stopPlay();
+    const duration = Math.min(30, Math.max(0.5, +$c('cueDur').value || 3));
+    const transitionCue = cues[cueSel + 1] || cues[cueSel];
+    transitionCue.dur = duration;
+    $c('cueDur').value = duration;
+    updateCueControls();
+  }
+};
 $c('cueLoop').onclick = e => {
   loopOn = !loopOn;
   musicPlayer.loop = loopOn;
   e.target.classList.toggle('active', loopOn);
+  updateCueControls();
 };
 $c('cuePlay').onclick = () => {
-  if (playing) { stopPlay(); return; }
   if (cues.length < 2) { say('Maak eerst minstens twee cues met + Cue.'); return; }
-  select(null); playing = true; pT = 0;
-  $c('cuePlay').textContent = 'Stop'; $c('cuePlay').classList.add('active');
+  if (pT >= totalCueDuration()) pT = 0;
+  select(null);
+  playing = true;
+  paused = false;
   if (musicData) {
-    musicPlayer.currentTime = 0;
+    if (pT === 0) musicPlayer.currentTime = 0;
+    else syncMusicToTimeline();
     musicPlayer.play().catch(() => say('De browser kan de muziek niet afspelen. Controleer het audiobestand.'));
   }
+  updateCueControls();
 };
+$c('cuePause').onclick = () => {
+  if (!playing) return;
+  playing = false;
+  paused = true;
+  musicPlayer.pause();
+  updateCueControls();
+};
+$c('cueStop').onclick = () => {
+  stopPlay();
+  pT = 0;
+  if (musicPlayer.readyState > 0) musicPlayer.currentTime = 0;
+  if (cues.length) {
+    cueSel = 0;
+    applyCuesAtTime(0);
+    updateCueSelection();
+  }
+  updateCueControls();
+};
+musicPlayer.addEventListener('loadedmetadata', () => {
+  if (!playing && pT > 0) syncMusicToTimeline();
+});
+$c('cueSeek').oninput = e => {
+  const time = +e.target.value;
+  stopPlay();
+  pT = time;
+  applyCuesAtTime(pT);
+  syncMusicToTimeline();
+};
+
+const timelineToggle = $c('btnTimelineToggle');
+timelineToggle.onclick = () => {
+  const timeline = $c('cueTimeline');
+  timeline.hidden = !timeline.hidden;
+  timelineToggle.setAttribute('aria-expanded', String(!timeline.hidden));
+};
+
+function applyCuesAtTime(time) {
+  if (!cues.length) {
+    updateCueControls();
+    return;
+  }
+  const total = totalCueDuration();
+  pT = Math.max(0, Math.min(time, total));
+  if (cues.length === 1 || pT >= total) {
+    cueSel = cues.length - 1;
+    const last = cues[cueSel];
+    $c('cueDur').value = last.dur;
+    applyState(last, last, 0);
+  } else {
+    let elapsed = 0;
+    for (let i = 0; i < cues.length - 1; i++) {
+      const duration = cueDuration(i + 1);
+      if (pT < elapsed + duration || i === cues.length - 2) {
+        const k = Math.min((pT - elapsed) / duration, 1);
+        $c('cueDur').value = cues[i + 1].dur;
+        applyState(cues[i], cues[i + 1], k * k * (3 - 2 * k));
+        cueSel = i;
+        break;
+      }
+      elapsed += duration;
+    }
+  }
+  updateCueSelection();
+  updateCueControls();
+}
 
 function tickCues(dt) {
   if (!playing) return;
+  const total = totalCueDuration();
   pT += dt;
-  let t = pT, i = 0;
-  while (i < cues.length - 1 && t >= cues[i + 1].dur) { t -= cues[i + 1].dur; i++; }
-  if (i >= cues.length - 1) {
-    if (loopOn) { pT = 0; i = 0; t = 0; }
-    else { applyState(cues[i], cues[i], 0); cueSel = i; stopPlay(); renderCues(); return; }
+  if (loopOn && total > 0) pT %= total;
+  else if (pT >= total) {
+    applyCuesAtTime(total);
+    playing = false;
+    paused = false;
+    musicPlayer.pause();
+    updateCueControls();
+    return;
   }
-  const k = Math.min(t / cues[i + 1].dur, 1);
-  applyState(cues[i], cues[i + 1], k * k * (3 - 2 * k));
-  if (cueSel !== i) { cueSel = i; renderCues(); }
+  applyCuesAtTime(pT);
 }
 
 // ---------- Startopstelling ----------
@@ -945,6 +1433,9 @@ function startScene() {
   select(null);
 }
 startScene();
+historyReady = true;
+updateUndoButton();
+updateCueControls();
 
 // ---------- Render ----------
 function resize() {
