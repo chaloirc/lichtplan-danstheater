@@ -68,7 +68,8 @@ let houseOn = false;
 // ---------- Vloer en zaal ----------
 let floorW = 12, floorD = 10;
 let floorColor = '#090a0d';
-let floorMaterial;
+let wallColor = '#0a0b0f';
+let floorMaterial, wallMaterial;
 const roomGroup = new THREE.Group();
 scene.add(roomGroup);
 
@@ -101,19 +102,19 @@ function buildRoom() {
   });
   roomGroup.add(grid);
 
-  // Achterwand en zijwanden (zwart doek)
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x0a0b0f, roughness: 0.95 });
+  // Achterwand en zijwanden
+  wallMaterial = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.95 });
   const h = 6;
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(floorW, h), wallMat);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(floorW, h), wallMaterial);
   back.position.set(0, h / 2, -floorD / 2);
   back.receiveShadow = true;
   roomGroup.add(back);
-  const left = new THREE.Mesh(new THREE.PlaneGeometry(floorD, h), wallMat);
+  const left = new THREE.Mesh(new THREE.PlaneGeometry(floorD, h), wallMaterial);
   left.rotation.y = Math.PI / 2;
   left.position.set(-floorW / 2, h / 2, 0);
   left.receiveShadow = true;
   roomGroup.add(left);
-  const right = new THREE.Mesh(new THREE.PlaneGeometry(floorD, h), wallMat);
+  const right = new THREE.Mesh(new THREE.PlaneGeometry(floorD, h), wallMaterial);
   right.rotation.y = -Math.PI / 2;
   right.position.set(floorW / 2, h / 2, 0);
   right.receiveShadow = true;
@@ -1082,12 +1083,19 @@ document.getElementById('floorColor').oninput = e => {
 };
 document.getElementById('floorColor').addEventListener('pointerdown', pushUndo);
 document.getElementById('floorColor').addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
+document.getElementById('wallColor').oninput = e => {
+  wallColor = e.target.value;
+  wallMaterial.color.set(wallColor);
+};
+document.getElementById('wallColor').addEventListener('pointerdown', pushUndo);
+document.getElementById('wallColor').addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
 
 // ---------- Opslaan en laden ----------
 function serialize(includeMusic = true) {
   const data = {
     floor: document.getElementById('floorSize').value,
     floorColor,
+    wallColor,
     haze: +document.getElementById('hazeSlider').value / 100,
     houseOn,
     ...(includeMusic ? { music: musicData } : {}),
@@ -1128,6 +1136,8 @@ function loadData(data) {
   const legacyIntensity = !data.floorColor;
   floorColor = data.floorColor || '#090a0d';
   document.getElementById('floorColor').value = floorColor;
+  wallColor = data.wallColor || '#0a0b0f';
+  document.getElementById('wallColor').value = wallColor;
   document.getElementById('hazeSlider').value = (data.haze ?? 0.25) * 100;
   setAtmos();
   if (typeof data.houseOn === 'boolean') {
@@ -1349,9 +1359,9 @@ document.getElementById('promptBar').onsubmit = e => {
 
 document.getElementById('btnAiCopy').onclick = () => {
   const txt = `Maak een lichtplan voor danstheater als JSON, alleen de JSON, zonder uitleg. Formaat:
-{"floor":"12x10","floorColor":"#090a0d","items":[{"key":"dancer","pos":[x,0,z],"rot":[0,0,0],"scale":1,"params":{"pose":"Staan","costume":"#222633","skinColor":"#c9a58a"}},
+{"floor":"12x10","floorColor":"#090a0d","wallColor":"#0a0b0f","items":[{"key":"dancer","pos":[x,0,z],"rot":[0,0,0],"scale":1,"params":{"pose":"Staan","costume":"#222633","skinColor":"#c9a58a"}},
 {"key":"profile","pos":[x,hoogte,z],"rot":[kantel,draai,0],"scale":1,"dist":6,"params":{"intensity":100,"angle":19,"penumbra":0.1,"color":"#ffffff","on":true}}]}
-Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight, ledbar (10 lampjes). Bij dansers is skinColor de huidskleur als hex en costume de kostuumkleur. Danser-acties voor cues: Staan, Lopen, Rennen, Springen, Kruipen, Koprollen, Handstand lopen, Meditatie, Liggen, Armen wijd, Armen omhoog, Uitvalspas, Bukken. Plaats dansers op verschillende plekken in opeenvolgende cues om hun verplaatsing en actie af te spelen. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
+Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor en wallColor zijn de vloer- en wandkleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight, ledbar (10 lampjes). Bij dansers is skinColor de huidskleur als hex en costume de kostuumkleur. Danser-acties voor cues: Staan, Lopen, Rennen, Springen, Kruipen, Koprollen, Handstand lopen, Meditatie, Liggen, Armen wijd, Armen omhoog, Uitvalspas, Bukken. Plaats dansers op verschillende plekken in opeenvolgende cues om hun verplaatsing en actie af te spelen. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
   navigator.clipboard.writeText(txt).then(() => { promptMsg.textContent = 'Instructie gekopieerd. Plak hem in een AI-chat en plak de JSON daarna hier.'; setTimeout(() => { promptMsg.textContent = ''; }, 6000); });
 };
 
