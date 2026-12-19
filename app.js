@@ -204,7 +204,10 @@ function makeDancer() {
     kn.add(ball(0.06, cloth), limb(0.46, 0.058, 0.04, cloth), shoe);
     th.add(kn); hip.add(th); j.th[i] = th; j.kn[i] = kn;
   });
-  g.userData = { kind: 'dancer', label: 'Danser', j, cloth, params: { pose: 'Staan', costume: '#222633' } };
+  g.userData = {
+    kind: 'dancer', label: 'Danser', j, cloth, skin,
+    params: { pose: 'Staan', costume: '#222633', skinColor: '#c9a58a' }
+  };
   setPose(g, 'Staan');
   return g;
 }
@@ -228,9 +231,14 @@ function setPose(g, name) {
   applyPoseVals(g, poseVals(n));
 }
 function setCostume(g, hex) { g.userData.params.costume = hex; g.userData.cloth.color.set(hex); }
+function setSkinColor(g, hex) {
+  g.userData.params.skinColor = hex;
+  g.userData.skin.color.set(hex);
+}
 function dancerProps(u) {
   return `<div class="row"><label>Actie voor cue</label><select id="pPose">${Object.keys(POSES).filter(n => n !== 'Sprong').map(n => `<option ${n === u.params.pose ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div class="row"><label>Kostuumkleur</label><input type="color" id="pCost" value="${u.params.costume}"></div>`;
+      <div class="row"><label>Kostuumkleur</label><input type="color" id="pCost" value="${u.params.costume}"></div>
+      <div class="row"><label>Huidskleur</label><input type="color" id="pSkinColor" value="${u.params.skinColor || '#c9a58a'}"></div>`;
 }
 
 function simpleItem(geo, color, y, kind, label, extra = {}) {
@@ -565,7 +573,11 @@ function duplicateSelected() {
   if (!copy) return;
   copy.rotation.copy(src.rotation);
   copy.scale.copy(src.scale);
-  if (u.kind === 'dancer') { setPose(copy, u.params.pose); setCostume(copy, u.params.costume); }
+  if (u.kind === 'dancer') {
+    setPose(copy, u.params.pose);
+    setCostume(copy, u.params.costume);
+    setSkinColor(copy, u.params.skinColor || '#c9a58a');
+  }
   if (u.kind === 'lamp') {
     Object.assign(copy.userData.params, u.params);
     copy.userData.spot.target.position.copy(u.spot.target.position);
@@ -703,6 +715,7 @@ function renderMultiProps(body) {
       <div class="row"><label for="multiDancerPose">Actie voor iedereen</label>
         <select id="multiDancerPose">${poseValue ? '' : '<option value="" selected disabled>Verschillende acties</option>'}${poseOptions}</select></div>
       <div class="row"><label>Kostuumkleur</label><input type="color" id="multiDancerCost" value="${dancers[0].userData.params.costume}"></div>
+      <div class="row"><label>Huidskleur voor iedereen</label><input type="color" id="multiDancerSkinColor" value="${dancers[0].userData.params.skinColor || '#c9a58a'}"></div>
     </section>`;
   }
   if (lamps.length) {
@@ -739,11 +752,13 @@ function bindMultiProps(dancers, lamps) {
   if (dancers.length) {
     recordEdit('multiDancerPose');
     recordEdit('multiDancerCost');
+    recordEdit('multiDancerSkinColor');
     $('multiDancerPose').onchange = e => {
       pushUndo();
       setForAll(dancers, g => setPose(g, e.target.value));
     };
     $('multiDancerCost').oninput = e => setForAll(dancers, g => setCostume(g, e.target.value));
+    $('multiDancerSkinColor').oninput = e => setForAll(dancers, g => setSkinColor(g, e.target.value));
   }
   if (lamps.length) {
     recordEdit('multiLampOn');
@@ -813,8 +828,10 @@ function bindProps() {
     if (u.kind === 'dancer') {
       recordPropertyEdit('pPose');
       recordPropertyEdit('pCost');
+      recordPropertyEdit('pSkinColor');
       $('pPose').onchange = e => { pushUndo(); setPose(selected, e.target.value); };
       $('pCost').oninput = e => setCostume(selected, e.target.value);
+      $('pSkinColor').oninput = e => setSkinColor(selected, e.target.value);
     } else if (u.params?.color) {
       recordPropertyEdit('pObjectCol');
       $('pObjectCol').oninput = e => setObjectColor(selected, e.target.value);
@@ -1036,7 +1053,9 @@ function loadData(data) {
       g.userData.spot.target.position.set(0, 0, s.dist || 6);
       applyLamp(g);
     } else if (g.userData.kind === 'dancer' && s.params) {
-      setPose(g, s.params.pose); setCostume(g, s.params.costume || '#222633');
+      setPose(g, s.params.pose);
+      setCostume(g, s.params.costume || '#222633');
+      setSkinColor(g, s.params.skinColor || '#c9a58a');
     } else if (g.userData.params && s.params?.color) {
       setObjectColor(g, s.params.color);
     }
@@ -1220,9 +1239,9 @@ document.getElementById('promptBar').onsubmit = e => {
 
 document.getElementById('btnAiCopy').onclick = () => {
   const txt = `Maak een lichtplan voor danstheater als JSON, alleen de JSON, zonder uitleg. Formaat:
-{"floor":"12x10","floorColor":"#090a0d","items":[{"key":"dancer","pos":[x,0,z],"rot":[0,0,0],"scale":1,"params":{"pose":"Staan","costume":"#222633"}},
+{"floor":"12x10","floorColor":"#090a0d","items":[{"key":"dancer","pos":[x,0,z],"rot":[0,0,0],"scale":1,"params":{"pose":"Staan","costume":"#222633","skinColor":"#c9a58a"}},
 {"key":"profile","pos":[x,hoogte,z],"rot":[kantel,draai,0],"scale":1,"dist":6,"params":{"intensity":100,"angle":19,"penumbra":0.1,"color":"#ffffff","on":true}}]}
-Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight. Danser-acties voor cues: Staan, Lopen, Rennen, Springen, Kruipen, Koprollen, Handstand lopen, Zitten, Armen wijd, Armen omhoog, Uitvalspas, Bukken. Plaats dansers op verschillende plekken in opeenvolgende cues om hun verplaatsing en actie af te spelen. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
+Regels: maten in meters. floor is 8x6, 12x10 of 16x12 (breedte x diepte); floorColor is de vloer kleur als hex. x loopt van -breedte/2 (links) tot +breedte/2 (rechts), z van -diepte/2 (achter) tot +diepte/2 (publiek). Sleutels: dancer, box, platform, screen, cylinder, profile, fresnel, par, wash, sidetower, floorlight. Bij dansers is skinColor de huidskleur als hex en costume de kostuumkleur. Danser-acties voor cues: Staan, Lopen, Rennen, Springen, Kruipen, Koprollen, Handstand lopen, Zitten, Armen wijd, Armen omhoog, Uitvalspas, Bukken. Plaats dansers op verschillende plekken in opeenvolgende cues om hun verplaatsing en actie af te spelen. Bij lampen is rot[0] de kanteling omlaag en rot[1] de draai links/rechts, in radialen; dist is de afstand tot het richtpunt in meter. Lamp intensity is 0 tot 100 procent; angle is 5 tot 75 graden. Mijn wens: `;
   navigator.clipboard.writeText(txt).then(() => { promptMsg.textContent = 'Instructie gekopieerd. Plak hem in een AI-chat en plak de JSON daarna hier.'; setTimeout(() => { promptMsg.textContent = ''; }, 6000); });
 };
 
