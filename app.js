@@ -132,6 +132,7 @@ buildRoom();
 // ---------- Items ----------
 const items = [];
 let selected = null;
+const selectedItems = new Set();
 let idCounter = 1;
 const MAX_LAMPS = 10; // elke lamp met schaduw kost een textuur op de videokaart
 
@@ -470,18 +471,70 @@ function aimLamp(g, point) {
   g.userData.spot.target.position.set(0, 0, Math.max(point.distanceTo(g.position), 1));
 }
 
-function select(g) {
-  selected = g;
-  if (g) transform.attach(g); else transform.detach();
-  document.body.classList.toggle('sel', !!g);
-  document.body.classList.toggle('props-open', !!g);
-  document.getElementById('btnPropsToggle').setAttribute('aria-expanded', String(!!g));
+function select(g, additive = false, keepToolsOpen = false) {
+  if (!additive) selectedItems.clear();
   if (g) {
+    if (additive && selectedItems.has(g)) selectedItems.delete(g);
+    else selectedItems.add(g);
+  }
+  setSelectionPrimary(g, keepToolsOpen);
+}
+
+function setSelectionPrimary(g, keepToolsOpen = false) {
+  selected = g && selectedItems.has(g) ? g : (selectedItems.values().next().value || null);
+  if (selected && selectedItems.size === 1) transform.attach(selected); else transform.detach();
+  document.body.classList.toggle('sel', selectedItems.size > 0);
+  const propsOpen = keepToolsOpen && matchMedia('(max-width: 700px)').matches
+    ? false
+    : selectedItems.size > 0;
+  document.body.classList.toggle('props-open', propsOpen);
+  document.getElementById('btnPropsToggle').setAttribute('aria-expanded', String(propsOpen));
+  if (selectedItems.size > 0 && !keepToolsOpen) {
     document.body.classList.remove('tools-open');
     document.getElementById('btnToolsToggle').setAttribute('aria-expanded', 'false');
   }
+  renderObjectList();
   renderProps();
 }
+
+function toggleSelection(g, shouldSelect) {
+  if (shouldSelect) selectedItems.add(g);
+  else selectedItems.delete(g);
+  setSelectionPrimary(selectedItems.has(g) ? g : null, true);
+}
+
+function renderObjectList() {
+  const list = document.getElementById('objectList');
+  if (!list) return;
+  const entries = items.filter(g => ['lamp', 'dancer'].includes(g.userData.kind));
+  list.innerHTML = entries.length ? entries.map(g => {
+    const u = g.userData;
+    const title = u.kind === 'lamp' ? `${u.label} ${u.id}` : `Danser ${u.id}`;
+    return `<label class="object-entry ${selectedItems.has(g) ? 'selected' : ''}">
+      <input type="checkbox" class="object-entry-check" data-id="${u.id}" ${selectedItems.has(g) ? 'checked' : ''} aria-label="Selecteer ${title}">
+      <span class="object-entry-name">${title}</span>
+      <span class="object-entry-kind">${u.kind === 'lamp' ? 'Lamp' : 'Danser'}</span>
+    </label>`;
+  }).join('') : '<span class="hint">Voeg lampen of dansers toe.</span>';
+  list.querySelectorAll('.object-entry-check').forEach(input => {
+    input.onchange = () => {
+      const g = entries.find(item => item.userData.id === +input.dataset.id);
+      if (g) toggleSelection(g, input.checked);
+    };
+  });
+  const count = selectedItems.size;
+  const deleteButton = document.getElementById('btnDelete');
+  deleteButton.textContent = count > 1 ? `Verwijder selectie (${count})` : 'Verwijder selectie';
+  document.getElementById('btnDuplicate').disabled = count !== 1;
+  document.getElementById('clearActorLightSelection').disabled = count === 0;
+}
+
+document.getElementById('selectAllActorsLights').onclick = () => {
+  selectedItems.clear();
+  items.filter(g => ['lamp', 'dancer'].includes(g.userData.kind)).forEach(g => selectedItems.add(g));
+  setSelectionPrimary(null, true);
+};
+document.getElementById('clearActorLightSelection').onclick = () => select(null);
 
 function disposeItem(g) {
   scene.remove(g);
@@ -490,12 +543,15 @@ function disposeItem(g) {
 }
 
 function removeSelected() {
-  if (!selected) return;
+  if (!selectedItems.size) return;
   pushUndo();
-  const g = selected;
+  const removing = [...selectedItems];
   select(null);
-  disposeItem(g);
-  items.splice(items.indexOf(g), 1);
+  removing.forEach(g => {
+    disposeItem(g);
+    items.splice(items.indexOf(g), 1);
+  });
+  renderObjectList();
 }
 
 function duplicateSelected() {
@@ -571,6 +627,10 @@ function setObjectColor(g, hex) {
 
 function renderProps() {
   const body = document.getElementById('propsBody');
+  if (selectedItems.size > 1) {
+    renderMultiProps(body);
+    return;
+  }
   if (!selected) {
     body.className = 'hint';
     body.textContent = 'Klik een lamp, danser of object om het aan te passen.';
@@ -622,6 +682,89 @@ function renderProps() {
   }
   body.innerHTML = html;
   bindProps();
+}
+
+function renderMultiProps(body) {
+  const selectedArray = [...selectedItems];
+  const dancers = selectedArray.filter(g => g.userData.kind === 'dancer');
+  const lamps = selectedArray.filter(g => g.userData.kind === 'lamp');
+  const otherCount = selectedArray.length - dancers.length - lamps.length;
+  const average = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+  let html = `<div class="row"><strong>${selectedArray.length} objecten geselecteerd</strong>
+    <p class="hint">Instellingen gelden voor alle geselecteerde lampen of dansers. Verplaatsen doe je per object.</p></div>`;
+
+  if (dancers.length) {
+    const poses = dancers.map(g => g.userData.params.pose);
+    const poseValue = poses.every(pose => pose === poses[0]) ? poses[0] : '';
+    const poseOptions = Object.keys(POSES).filter(name => name !== 'Sprong')
+      .map(name => `<option value="${name}" ${name === poseValue ? 'selected' : ''}>${name}</option>`).join('');
+    html += `<section class="bulk-properties">
+      <strong>${dancers.length} dansers</strong>
+      <div class="row"><label for="multiDancerPose">Actie voor iedereen</label>
+        <select id="multiDancerPose">${poseValue ? '' : '<option value="" selected disabled>Verschillende acties</option>'}${poseOptions}</select></div>
+      <div class="row"><label>Kostuumkleur</label><input type="color" id="multiDancerCost" value="${dancers[0].userData.params.costume}"></div>
+    </section>`;
+  }
+  if (lamps.length) {
+    const params = lamps.map(g => g.userData.params);
+    const allOn = params.every(p => p.on), mixedOn = params.some(p => p.on) && !allOn;
+    html += `<section class="bulk-properties">
+      <strong>${lamps.length} lampen</strong>
+      <div class="row"><label>Aan voor iedereen <input type="checkbox" id="multiLampOn" ${allOn ? 'checked' : ''} ${mixedOn ? 'data-mixed="true"' : ''}></label></div>
+      <div class="row"><label>Sterkte <span id="multiLampIntensityValue">${Math.round(average(params.map(p => p.intensity)))}%</span></label>
+        <input type="range" id="multiLampIntensity" min="0" max="100" step="1" value="${Math.round(average(params.map(p => p.intensity)))}"></div>
+      <div class="row"><label>Kleur</label><input type="color" id="multiLampColor" value="${params[0].color}"></div>
+      <details class="advanced-settings"><summary>Meer instellingen voor lampen</summary>
+        <div class="row"><label>Bundelhoek <span id="multiLampAngleValue">${Math.round(average(params.map(p => p.angle)))}°</span></label>
+          <input type="range" id="multiLampAngle" min="5" max="75" step="1" value="${Math.round(average(params.map(p => p.angle)))}"></div>
+      </details>
+    </section>`;
+  }
+  if (otherCount) html += `<p class="hint">${otherCount} ander${otherCount === 1 ? '' : 'e'} object${otherCount === 1 ? '' : 'en'}: gebruik de lijst om alleen lampen en dansers te selecteren.</p>`;
+  body.className = '';
+  body.innerHTML = html;
+  bindMultiProps(dancers, lamps);
+}
+
+function bindMultiProps(dancers, lamps) {
+  const $ = id => document.getElementById(id);
+  const recordEdit = id => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('pointerdown', pushUndo);
+    el.addEventListener('keydown', e => { if (!e.repeat) pushUndo(); });
+  };
+  const setForAll = (targets, update) => targets.forEach(update);
+
+  if (dancers.length) {
+    recordEdit('multiDancerPose');
+    recordEdit('multiDancerCost');
+    $('multiDancerPose').onchange = e => {
+      pushUndo();
+      setForAll(dancers, g => setPose(g, e.target.value));
+    };
+    $('multiDancerCost').oninput = e => setForAll(dancers, g => setCostume(g, e.target.value));
+  }
+  if (lamps.length) {
+    recordEdit('multiLampOn');
+    recordEdit('multiLampIntensity');
+    recordEdit('multiLampColor');
+    recordEdit('multiLampAngle');
+    $('multiLampOn').indeterminate = $('multiLampOn').dataset.mixed === 'true';
+    $('multiLampOn').onchange = e => {
+      pushUndo();
+      setForAll(lamps, g => { g.userData.params.on = e.target.checked; applyLamp(g); });
+    };
+    $('multiLampIntensity').oninput = e => {
+      $('multiLampIntensityValue').textContent = `${e.target.value}%`;
+      setForAll(lamps, g => { g.userData.params.intensity = +e.target.value; applyLamp(g); });
+    };
+    $('multiLampColor').oninput = e => setForAll(lamps, g => { g.userData.params.color = e.target.value; applyLamp(g); });
+    $('multiLampAngle').oninput = e => {
+      $('multiLampAngleValue').textContent = `${e.target.value}°`;
+      setForAll(lamps, g => { g.userData.params.angle = +e.target.value; applyLamp(g); });
+    };
+  }
 }
 
 function syncAngles() {
@@ -698,7 +841,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   const meshes = [];
   items.forEach(g => g.traverse(o => { if (o.isMesh && !o.userData.isCone) { o.userData.root = g; meshes.push(o); } }));
   const hit = raycaster.intersectObjects(meshes, false)[0];
-  select(hit ? hit.object.userData.root : null);
+  select(hit ? hit.object.userData.root : null, e.shiftKey);
 });
 
 // ---------- Knoppen ----------
@@ -780,10 +923,18 @@ document.querySelectorAll('.panel').forEach(panel => {
 
 document.getElementById('btnToolsToggle').onclick = e => {
   const open = document.body.classList.toggle('tools-open');
+  if (open) {
+    document.body.classList.remove('props-open');
+    document.getElementById('btnPropsToggle').setAttribute('aria-expanded', 'false');
+  }
   e.currentTarget.setAttribute('aria-expanded', String(open));
 };
 document.getElementById('btnPropsToggle').onclick = e => {
   const open = document.body.classList.toggle('props-open');
+  if (open) {
+    document.body.classList.remove('tools-open');
+    document.getElementById('btnToolsToggle').setAttribute('aria-expanded', 'false');
+  }
   e.currentTarget.setAttribute('aria-expanded', String(open));
 };
 

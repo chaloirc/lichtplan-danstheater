@@ -43,6 +43,18 @@ body.tools-open #toolsPanel, body.props-open #props { display: block; }
 .panel h3 { margin: 0 0 12px; font-size: 14px; font-weight: 600; cursor: pointer; user-select: none; }
 .group { display: grid; gap: 6px; margin-bottom: 18px; }
 .group .label { font-size: 12px; color: var(--accent2); margin-bottom: 2px; }
+.object-picker-actions { display: flex; gap: 6px; }
+.object-picker-actions button { flex: 1; padding-inline: 8px; }
+.object-list { display: grid; gap: 4px; max-height: 190px; overflow-y: auto; }
+.object-entry { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 5px 8px;
+  border: 1px solid transparent; border-radius: 10px; background: rgba(255,255,255,.035); cursor: pointer; }
+.object-entry:hover { border-color: var(--line); background: rgba(255,255,255,.07); }
+.object-entry.selected { border-color: rgba(255,179,71,.52); background: rgba(255,179,71,.12); }
+.object-entry-check { accent-color: var(--accent); margin: 0; }
+.object-entry-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.object-entry-kind { color: var(--muted); font-size: 10px; }
+.bulk-properties { margin: 10px 0; padding-top: 10px; border-top: 1px solid rgba(144,163,204,.14); }
+.bulk-properties > strong { display: block; margin-bottom: 10px; font-size: 12px; color: var(--accent2); }
 .hint { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .row { margin-bottom: 12px; }
 .advanced-settings { margin: 10px 0 2px; border-top: 1px solid rgba(144,163,204,.14); padding-top: 8px; }
@@ -86,6 +98,9 @@ body.tools-open #toolsPanel, body.props-open #props { display: block; }
   .panel.left .group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; flex: none; }
   .panel.left .group .label { writing-mode: horizontal-tb; margin-right: 4px; white-space: nowrap; flex-basis: 100%; }
   .panel.left .group .row { width: 130px; margin: 0; }
+  .panel.left .object-picker { min-width: 100%; }
+  .panel.left .object-picker-actions { flex: 1; }
+  .panel.left .object-list { width: 100%; max-height: 22vh; }
   .panel.left button { white-space: nowrap; }
   .panel.right { top: auto; bottom: calc(126px + env(safe-area-inset-bottom, 0px)); left: 8px; right: 8px; width: auto; max-height: 38vh; }
   body.props-open .panel.right { display: block; }
