@@ -153,25 +153,44 @@ const POSES = {
   'Sprong':       { a: [[2.2, 0, .2], [2.2, 0, .2]], l: [[.6, .25, 1], [-.3, .25, .9]], y: .4, lean: 0 }
 };
 function limb(len, r0, r1, mat) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, len, 20), mat);
+  const profile = [
+    [0, -len / 2], [r1 * 0.75, -len / 2 + 0.01], [r1, -len * 0.3],
+    [r0 * 1.05, len * 0.12], [r0, len * 0.4], [r0 * 0.65, len / 2 - 0.01], [0, len / 2]
+  ].map(([radius, y]) => new THREE.Vector2(radius, y));
+  const m = new THREE.Mesh(new THREE.LatheGeometry(profile, 20), mat);
   m.position.y = -len / 2; m.castShadow = true; m.receiveShadow = true; return m;
 }
 function ball(r, mat) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 16), mat);
   m.castShadow = true; m.receiveShadow = true; return m;
 }
+const skinBump = (() => {
+  const size = 64, data = new Uint8Array(size * size * 4);
+  let seed = 41;
+  for (let i = 0; i < size * size; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const value = 112 + (seed >>> 27);
+    data.set([value, value, value, 255], i * 4);
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.needsUpdate = true;
+  return texture;
+})();
 function makeDancer() {
-  const skin = new THREE.MeshStandardMaterial({ color: 0xc9a58a, roughness: 0.72 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xc9a58a, roughness: 0.72, bumpMap: skinBump, bumpScale: 0.001 });
   const cloth = new THREE.MeshStandardMaterial({ color: 0x222633, roughness: 0.72 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x14110f, roughness: 0.88 });
+  const lips = new THREE.MeshStandardMaterial({ color: 0x785f52, roughness: 0.8 });
+  const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xe9e5dc, roughness: 0.65 });
   const g = new THREE.Group();
   const hip = new THREE.Group(); g.add(hip);
   const torso = new THREE.Group(); hip.add(torso);
   const pelvis = ball(0.16, cloth); pelvis.scale.set(1.1, 0.8, 0.8); hip.add(pelvis);
   const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.34, 6, 18), cloth);
   chest.position.y = 0.31; chest.scale.set(1, 1, 0.72); chest.castShadow = true; chest.receiveShadow = true; torso.add(chest);
+  const waist = ball(0.14, cloth); waist.scale.set(0.95, 1.2, 0.78); waist.position.y = 0.12; torso.add(waist);
   const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 16), cloth);
-  shoulder.scale.set(1.35, 0.55, 0.72); shoulder.position.y = 0.52; shoulder.castShadow = true; torso.add(shoulder);
+  shoulder.scale.set(1.15, 0.5, 0.72); shoulder.position.y = 0.52; shoulder.castShadow = true; torso.add(shoulder);
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.12, 12), skin);
   neck.position.y = 0.66; neck.castShadow = true; torso.add(neck);
   const head = ball(0.115, skin); head.scale.y = 1.12; head.position.y = 0.79; torso.add(head);
@@ -179,20 +198,30 @@ function makeDancer() {
   const bun = ball(0.052, dark); bun.position.set(0, 0.89, -0.13); torso.add(bun);
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x292321, roughness: 0.65 });
   [-1, 1].forEach(s => {
-    const eye = ball(0.012, eyeMat);
-    eye.position.set(s * 0.038, 0.805, 0.103);
-    torso.add(eye);
+    const ear = ball(0.022, skin);
+    ear.scale.set(0.65, 1.2, 0.65); ear.position.set(s * 0.112, 0.79, 0); torso.add(ear);
+    const eye = ball(0.015, eyeWhite);
+    eye.scale.set(1.05, 0.55, 0.4); eye.position.set(s * 0.038, 0.805, 0.107); torso.add(eye);
+    const pupil = ball(0.0065, eyeMat);
+    pupil.scale.set(1, 1, 0.55); pupil.position.set(s * 0.038, 0.805, 0.114); torso.add(pupil);
+    const brow = ball(0.015, dark);
+    brow.scale.set(1.1, 0.23, 0.3); brow.position.set(s * 0.038, 0.825, 0.105);
+    brow.rotation.z = -s * 0.1; torso.add(brow);
   });
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.055, 8), skin);
-  nose.rotation.x = Math.PI / 2;
-  nose.position.set(0, 0.77, 0.12);
-  torso.add(nose);
+  const nose = ball(0.017, skin);
+  nose.scale.set(0.65, 1.25, 0.9); nose.position.set(0, 0.78, 0.112); torso.add(nose);
+  const mouth = ball(0.016, lips);
+  mouth.scale.set(1.25, 0.3, 0.3); mouth.position.set(0, 0.748, 0.111); torso.add(mouth);
   const j = { hip, torso, sh: [], el: [], th: [], kn: [], feet: [] };
   [-1, 1].forEach((s, i) => {
     const sh = new THREE.Group(); sh.position.set(s * 0.23, 0.56, 0);
     sh.add(ball(0.065, cloth), limb(0.3, 0.055, 0.045, skin));
     const el = new THREE.Group(); el.position.y = -0.3;
-    const hand = ball(0.04, skin); hand.position.y = -0.3;
+    const hand = ball(0.04, skin); hand.scale.set(0.75, 1, 0.55); hand.position.y = -0.3;
+    [-1, 0, 1].forEach(finger => {
+      const tip = ball(0.009, skin);
+      tip.scale.set(0.8, 1.8, 0.8); tip.position.set(finger * 0.016, -0.035, 0); hand.add(tip);
+    });
     el.add(ball(0.045, skin), limb(0.28, 0.042, 0.032, skin), hand);
     sh.add(el); torso.add(sh); j.sh[i] = sh; j.el[i] = el;
     const th = new THREE.Group(); th.position.set(s * 0.1, 0, 0);
@@ -206,9 +235,10 @@ function makeDancer() {
     th.add(kn); hip.add(th); j.th[i] = th; j.kn[i] = kn; j.feet[i] = shoe;
   });
   g.userData = {
-    kind: 'dancer', label: 'Danser', j, cloth, skin,
+    kind: 'dancer', label: 'Danser', j, cloth, skin, lips,
     params: { pose: 'Staan', costume: '#222633', skinColor: '#c9a58a' }
   };
+  lips.color.copy(skin.color).multiplyScalar(0.55);
   g.userData.floorMeshes = [];
   hip.traverse(part => {
     if (part.isMesh) g.userData.floorMeshes.push(part);
@@ -272,6 +302,7 @@ function setCostume(g, hex) { g.userData.params.costume = hex; g.userData.cloth.
 function setSkinColor(g, hex) {
   g.userData.params.skinColor = hex;
   g.userData.skin.color.set(hex);
+  g.userData.lips.color.copy(g.userData.skin.color).multiplyScalar(0.55);
 }
 function dancerProps(u) {
   return `<div class="row"><label>Actie voor cue</label><select id="pPose">${Object.keys(POSES).filter(n => n !== 'Sprong').map(n => `<option ${n === u.params.pose ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
