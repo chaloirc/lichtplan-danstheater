@@ -1154,6 +1154,11 @@ function applyState(a, b, k) {
       const crawl = actionWeight('Kruipen');
       const roll = actionWeight('Koprollen');
       const handstand = actionWeight('Handstand lopen');
+      const dx = p.pos[0] - o.pos[0], dz = p.pos[2] - o.pos[2];
+      const autoWalk = Math.hypot(dx, dz) > 0.02
+        ? (1 - Math.max(run, jump, crawl, roll, handstand)) * Math.min(1, k * 8, (1 - k) * 8)
+        : 0;
+      const walkCycle = Math.max(walk, autoWalk);
       const walkPhase = pT * Math.PI * 3.2;
       const runPhase = pT * Math.PI * 5.4;
       const crawlPhase = pT * Math.PI * 2.4;
@@ -1161,12 +1166,12 @@ function applyState(a, b, k) {
       const walkStride = Math.sin(walkPhase), walkOpposite = -walkStride;
       const runStride = Math.sin(runPhase), runOpposite = -runStride;
 
-      pv[8] += walkStride * 0.48 * walk;
-      pv[11] += walkOpposite * 0.48 * walk;
-      pv[10] += Math.max(0, walkOpposite) * 0.42 * walk;
-      pv[13] += Math.max(0, walkStride) * 0.42 * walk;
-      pv[3] -= walkStride * 0.38 * walk;
-      pv[6] -= walkOpposite * 0.38 * walk;
+      pv[8] += walkStride * 0.48 * walkCycle;
+      pv[11] += walkOpposite * 0.48 * walkCycle;
+      pv[10] += Math.max(0, walkOpposite) * 0.42 * walkCycle;
+      pv[13] += Math.max(0, walkStride) * 0.42 * walkCycle;
+      pv[3] -= walkStride * 0.38 * walkCycle;
+      pv[6] -= walkOpposite * 0.38 * walkCycle;
 
       pv[8] += runStride * 0.82 * run;
       pv[11] += runOpposite * 0.82 * run;
@@ -1195,7 +1200,7 @@ function applyState(a, b, k) {
       pv[10] += jumpLift * 0.3 * jump;
       pv[13] += jumpLift * 0.3 * jump;
       g.position.y = baseY
-        + (1 - Math.cos(walkPhase * 2)) * 0.035 * walk
+        + (1 - Math.cos(walkPhase * 2)) * 0.035 * walkCycle
         + (1 - Math.cos(runPhase * 2)) * 0.09 * run
         + jumpLift * 0.72 * jump;
 
@@ -1216,8 +1221,7 @@ function applyState(a, b, k) {
         u.j.hip.rotation.x = 0;
       }
 
-      const movementWeight = Math.max(walk, run, jump, crawl, roll, handstand);
-      const dx = p.pos[0] - o.pos[0], dz = p.pos[2] - o.pos[2];
+      const movementWeight = Math.max(walkCycle, run, jump, crawl, roll, handstand);
       if (movementWeight > 0 && Math.hypot(dx, dz) > 0.02) {
         const heading = Math.atan2(dx, dz);
         const headingDiff = Math.atan2(Math.sin(heading - g.rotation.y), Math.cos(heading - g.rotation.y));
